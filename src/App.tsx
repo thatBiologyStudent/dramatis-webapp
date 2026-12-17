@@ -42,6 +42,7 @@ import { CharacterLibrary } from './components/CharacterLibrary';
 import { ApiSettingsView } from './components/ApiSettingsView';
 import { AvatarFrame } from './components/AvatarFrame';
 import { CreatorPageLink } from './components/CreatorPageLink';
+import { CommunityLinks } from './components/CommunityLinks';
 import { OfflineIndicator } from './components/PWAInstallButton';
 
 const STORAGE_KEYS = {
@@ -786,7 +787,7 @@ export default function App() {
     <div className="min-h-screen flex flex-col bg-[#F8F9FA] text-[#0F1115] dark:bg-[#090A0D] dark:text-[#F1F3F5]">
       {/* Strict 3-Zone Top Navigation Bar */}
       <header className="sticky top-0 z-30 h-14 border-b border-zinc-200 dark:border-zinc-800/90 bg-white/90 dark:bg-[#090A0D]/90 backdrop-blur-md">
-        <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-8">
+        <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3 sm:gap-8">
           {/* Zone 1: Brand logo + wordmark */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           {BACK_URL && (
@@ -840,8 +841,9 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: 1 primary action */}
-          <div className="shrink-0">
+          {/* Zone 3: Discord, bug report and the primary action */}
+          <div className="shrink-0 flex items-center gap-1.5 sm:gap-2">
+            <CommunityLinks />
             <button
               type="button"
               onClick={() => openNewCharacterModal()}
