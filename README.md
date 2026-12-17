@@ -8,6 +8,7 @@
 
 <p align="center">
   <a href="https://thatbio.vercel.app/tools/dramatis/"><img src="https://img.shields.io/badge/Try_here-%E2%86%92-b8742a?style=for-the-badge" alt="Try here"></a>
+  <a href="https://discord.gg/xmERHKqrb5"><img src="https://img.shields.io/badge/Join-Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join the Discord"></a>
 </p>
 
 ---
