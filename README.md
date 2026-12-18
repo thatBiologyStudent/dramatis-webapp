@@ -19,7 +19,7 @@ Have a card from a creator whose style you love? Let Dramatis turn it into a pre
 
 No account is needed. Your characters, presets and API keys stay in your browser.
 
-![Your characters](docs/screenshots/characters.png)
+![Your cards in the library, with a finished character ready to export](docs/screenshots/characters.png)
 
 ## What it does
 
@@ -39,7 +39,7 @@ No account is needed. Your characters, presets and API keys stay in your browser
 - A **Local only / All / Online only** switch: local presets are yours and unpublished, online presets are the published ones.
 
 ### Studio
-![Studio with AI co-writer](docs/screenshots/studio.png)
+![Studio: one step at a time, with the creator's guidance and a token target](docs/screenshots/studio.png)
 
 - One step at a time, with the creator's tip, a live token count against the step's target, and `{{char}}` / `{{user}}` macros.
 - **Manual mode** for writing everything yourself, or **AI Co-Writer** to draft a step from your direction ("make her guarded, with dry humour"). The co-writer only sees the current step and the steps you already finished.
