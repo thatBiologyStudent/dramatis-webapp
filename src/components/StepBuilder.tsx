@@ -296,14 +296,22 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
 
   const updateCurrentFieldValue = (nextValue: string) => {
     if (!currentField) return;
-    onUpdateCharacter((prev) => ({
-      ...prev,
-      updatedAt: new Date().toISOString(),
-      values: {
-        ...prev.values,
-        [currentField.id]: nextValue,
-      },
-    }));
+    onUpdateCharacter((prev) => {
+      // Emptying a step also clears its "done" tick (the Clear button and deleting all text
+      // come through here). Roster steps don't edit values through this path; leave them alone.
+      const cleared = nextValue.trim() === '' && !isRosterField(currentField);
+      return {
+        ...prev,
+        updatedAt: new Date().toISOString(),
+        values: {
+          ...prev.values,
+          [currentField.id]: nextValue,
+        },
+        completedFieldIds: cleared
+          ? prev.completedFieldIds.filter((id) => id !== currentField.id)
+          : prev.completedFieldIds,
+      };
+    });
   };
 
   const toggleStepComplete = (fieldId: string) => {

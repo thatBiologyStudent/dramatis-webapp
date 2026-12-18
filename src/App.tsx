@@ -24,6 +24,7 @@ import {
   STARTER_CHARACTERS,
 } from './data/presets';
 import { getEffectivePresetFields, getMissingStandardFields } from './utils/tokens';
+import { fillFirstFieldPerCardMapping } from './utils/cardImport';
 import { parseWorldCard } from './utils/worldCard';
 import {
   deleteCommunityPresetApi,
@@ -781,40 +782,27 @@ export default function App() {
           Object.assign(standardOverrides, dramatisExt.standardOverrides);
         }
       } else {
-        // Map standard Card V2 fields onto matching slots of the preset (+ enabled extra standard fields)
+        // Map standard Card V2 fields onto matching slots of the preset (+ enabled extra standard fields).
+        // Each card mapping fills at most ONE step (the first in preset order); later steps with the
+        // same mapping stay unset so they keep their starter template instead of a duplicate.
         const targetFields = getEffectivePresetFields(matchedPreset, includeExtra);
-        for (const field of targetFields) {
-          if (field.cardMapping === 'description' && data.description && !values[field.id]) {
-            values[field.id] = String(data.description);
-          } else if (field.cardMapping === 'personality' && data.personality && !values[field.id]) {
-            values[field.id] = String(data.personality);
-          } else if (field.cardMapping === 'scenario' && data.scenario && !values[field.id]) {
-            values[field.id] = String(data.scenario);
-          } else if (field.cardMapping === 'first_mes' && data.first_mes && !values[field.id]) {
-            values[field.id] = String(data.first_mes);
-          } else if (field.cardMapping === 'mes_example' && data.mes_example && !values[field.id]) {
-            values[field.id] = String(data.mes_example);
-          } else if (field.cardMapping === 'character_note' && depthPromptText && !values[field.id]) {
-            values[field.id] = depthPromptText;
-          } else if (field.cardMapping === 'creator_notes' && data.creator_notes && !values[field.id]) {
-            values[field.id] = String(data.creator_notes);
-          } else if (field.cardMapping === 'system_prompt' && data.system_prompt && !values[field.id]) {
-            values[field.id] = String(data.system_prompt);
-          } else if (
-            field.cardMapping === 'post_history_instructions' &&
-            data.post_history_instructions &&
-            !values[field.id]
-          ) {
-            values[field.id] = String(data.post_history_instructions);
-          } else if (
-            field.cardMapping === 'tags' &&
-            Array.isArray(data.tags) &&
-            data.tags.length > 0 &&
-            !values[field.id]
-          ) {
-            values[field.id] = data.tags.join(', ');
-          }
-        }
+        Object.assign(
+          values,
+          fillFirstFieldPerCardMapping(targetFields, {
+            description: data.description ? String(data.description) : '',
+            personality: data.personality ? String(data.personality) : '',
+            scenario: data.scenario ? String(data.scenario) : '',
+            first_mes: data.first_mes ? String(data.first_mes) : '',
+            mes_example: data.mes_example ? String(data.mes_example) : '',
+            character_note: depthPromptText,
+            creator_notes: data.creator_notes ? String(data.creator_notes) : '',
+            system_prompt: data.system_prompt ? String(data.system_prompt) : '',
+            post_history_instructions: data.post_history_instructions
+              ? String(data.post_history_instructions)
+              : '',
+            tags: Array.isArray(data.tags) && data.tags.length > 0 ? data.tags.join(', ') : '',
+          })
+        );
         // Preserve any standard slots the preset didn't directly map
         if (depthPromptText && !Object.values(values).includes(depthPromptText)) {
           standardOverrides.character_note = depthPromptText;
