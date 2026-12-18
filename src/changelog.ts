@@ -1,5 +1,14 @@
 export const CHANGELOG: { version: string; date: string; title: string; items: string[] }[] = [
   {
+    version: '0.4.1',
+    date: '2026-12-19',
+    title: 'Import fixes',
+    items: [
+      'Importing a character card no longer copies its description into every step. Each part of the card goes into the first matching step only.',
+      'Clearing a step now also removes its done tick, so the step count stays right.',
+    ],
+  },
+  {
     version: '0.4.0',
     date: '2026-12-18',
     title: 'Mezzanine addon',
