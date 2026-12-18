@@ -9,6 +9,7 @@ import {
 } from '../types';
 import { resolveFieldTemplate, STANDARD_EXTRA_FIELDS } from '../data/presets';
 import { compileWorldCardV2 } from './worldCard';
+import { IS_ADDON } from '../config';
 
 /**
  * Fast, realistic token approximation (~3.8 chars per token for English RP prose + formatting).
@@ -324,7 +325,9 @@ export function resolveStandardCardFields(
 export function compileCharacterCardV2(character: CharacterDraft, preset: CreatorPreset) {
   const fields = resolveStandardCardFields(character, preset);
   if (preset.cardKind === 'world') {
-    return compileWorldCardV2(character, preset, fields);
+    // Addon build: Mezzanine adds the speaker-format instruction itself at chat
+    // time, so the card must not double it (see WorldExportOptions in worldCard.ts).
+    return compileWorldCardV2(character, preset, fields, IS_ADDON ? { speakerFormat: false } : {});
   }
   const charName = character.name.trim() || 'Unnamed Character';
   const creatorName = preset.author?.trim() || 'Dramatis Creator';

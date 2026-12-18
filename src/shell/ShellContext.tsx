@@ -15,6 +15,8 @@ export interface ShellState {
   deleteCharacter: (id: string) => void;
   importV2Card: (rawJson: string, avatarUrl?: string) => { ok: boolean; error?: string };
   openSettings: () => void;
+  /** Addon build: save a draft as a Mezzanine card (no-op entry on the web build). */
+  saveToMezzanine?: (character: CharacterDraft) => Promise<void>;
 }
 
 const ShellContext = createContext<ShellState | null>(null);

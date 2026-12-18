@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Settings, Sparkles } from 'lucide-react';
 import { APP_VERSION } from '../changelog';
-import { BACK_LABEL, BACK_URL } from '../config';
+import { BACK_LABEL, BACK_URL, IS_ADDON } from '../config';
 import { safeGet, safeSet } from '../lib/storage';
 import { CommunityLinks } from '../components/CommunityLinks';
 import { WhatsNewDialog } from './WhatsNew';
@@ -43,7 +43,8 @@ export function SidebarFooter({ rail = false, settingsRow = false }: { rail?: bo
         <button type="button" title="Settings" aria-label="Settings" onClick={openSettings} className="btn-ghost h-9 w-9">
           <Settings size={16} />
         </button>
-        <CommunityLinks compact vertical buttonClassName="h-9 w-9" />
+        {/* No CommunityLinks in the addon build: they open external windows. */}
+        {!IS_ADDON && <CommunityLinks compact vertical buttonClassName="h-9 w-9" />}
         <WhatsNewDialog open={whatsNewOpen} onClose={() => setWhatsNewOpen(false)} />
       </div>
     );
@@ -68,8 +69,10 @@ export function SidebarFooter({ rail = false, settingsRow = false }: { rail?: bo
           <span>Settings</span>
         </button>
       )}
-      <CommunityLinks variant="footer" />
-      {BACK_URL && (
+      {/* No CommunityLinks / back link in the addon build: Mezzanine provides
+          the Back button, and external links would open new windows. */}
+      {!IS_ADDON && <CommunityLinks variant="footer" />}
+      {!IS_ADDON && BACK_URL && (
         <a href={BACK_URL} className={rowClass} title={`Back to ${BACK_LABEL}`}>
           <ArrowLeft className="h-3.5 w-3.5 text-[#D99B3E]" />
           <span>{BACK_LABEL}</span>

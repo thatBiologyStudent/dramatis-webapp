@@ -48,6 +48,8 @@ import { CreatorPageLink } from './CreatorPageLink';
 import { DiscordMark, SubmitPublicModal } from './SubmitPublicModal';
 import { Button, Chip, Segmented } from '../ui';
 import { HeaderSettingsButton, headerBtn } from '../shell/HeaderSettingsButton';
+import { IS_ADDON } from '../config';
+import { safeGet, safeSet } from '../lib/storage';
 
 interface PresetStudioProps {
   presets: CreatorPreset[];
@@ -329,20 +331,12 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
 
   // Local = your own unpublished presets in this browser; Online = published presets (built-in creator presets and community ones).
   const [sourceFilter, setSourceFilterState] = useState<PresetSource>(() => {
-    try {
-      const saved = localStorage.getItem(SOURCE_FILTER_KEY);
-      return saved === 'local' || saved === 'online' ? saved : 'all';
-    } catch {
-      return 'all';
-    }
+    const saved = safeGet(SOURCE_FILTER_KEY);
+    return saved === 'local' || saved === 'online' ? saved : 'all';
   });
   const setSourceFilter = (next: PresetSource) => {
     setSourceFilterState(next);
-    try {
-      localStorage.setItem(SOURCE_FILTER_KEY, next);
-    } catch {
-      // not important
-    }
+    safeSet(SOURCE_FILTER_KEY, next);
   };
 
   const filteredPresets = presets.filter(
@@ -649,7 +643,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
             >
               Cancel
             </button>
-            {!editingPreset.isCommunity && (
+            {!IS_ADDON && !editingPreset.isCommunity && (
               <button
                 type="button"
                 onClick={handleSaveAndSubmitPublic}
@@ -705,7 +699,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                   : 'Review the extracted steps, starter templates, and writing tips below—adjust anything you like, then click Save Preset (or Save & Publish if this is your own template).'}
               </p>
             </div>
-            {editingWantsPublicSubmit && (
+            {!IS_ADDON && editingWantsPublicSubmit && (
               <button
                 type="button"
                 onClick={handleSaveAndSubmitPublic}
@@ -1195,8 +1189,9 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-7xl space-y-8 px-4 py-6 sm:px-6 lg:px-8">
 
-      {/* Discord creator account: compact single-line notice when signed out */}
-      {!discordUser ? (
+      {/* Discord creator account: compact single-line notice when signed out.
+          Hidden in the addon build — Discord sign-in needs popups and cookies. */}
+      {IS_ADDON ? null : !discordUser ? (
         <div className="flex flex-col gap-3 rounded-xl border border-[#23232B] bg-[#101014] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-xs leading-relaxed text-[#9C988D]">
             No account needed to use Dramatis — Discord sign-in is only for publishing your own
@@ -2003,7 +1998,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
             </div>
 
             {/* AI Connection Banner */}
-            {!apiConfig.selectedModel.trim() ? (
+            {!IS_ADDON && !apiConfig.selectedModel.trim() ? (
               <div className="rounded-xl border border-amber-300/70 dark:border-amber-500/30 bg-amber-50/70 dark:bg-amber-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <p className="text-xs text-zinc-700 dark:text-zinc-300 leading-relaxed">
                   Connect an OpenAI-compatible API and pick a model first to run AI template extraction.
@@ -2023,21 +2018,29 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
             ) : (
               <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#101014] px-3.5 py-2.5 text-xs">
                 <div className="min-w-0 truncate text-zinc-600 dark:text-zinc-400">
-                  <span>Active AI model: </span>
-                  <span className="font-mono text-zinc-900 dark:text-zinc-100">
-                    {apiConfig.selectedModel}
-                  </span>
+                  {IS_ADDON ? (
+                    <span>Using your Mezzanine text connection</span>
+                  ) : (
+                    <>
+                      <span>Active AI model: </span>
+                      <span className="font-mono text-zinc-900 dark:text-zinc-100">
+                        {apiConfig.selectedModel}
+                      </span>
+                    </>
+                  )}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowExtractModal(false);
-                    onOpenApiSetup();
-                  }}
-                  className="text-blue-600 dark:text-blue-400 font-medium hover:underline shrink-0 cursor-pointer"
-                >
-                  Change
-                </button>
+                {!IS_ADDON && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowExtractModal(false);
+                      onOpenApiSetup();
+                    }}
+                    className="text-blue-600 dark:text-blue-400 font-medium hover:underline shrink-0 cursor-pointer"
+                  >
+                    Change
+                  </button>
+                )}
               </div>
             )}
 
@@ -2309,7 +2312,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                 type="button"
                 disabled={
                   extractLoading ||
-                  !apiConfig.selectedModel.trim() ||
+                  (!IS_ADDON && !apiConfig.selectedModel.trim()) ||
                   (!extractSource && !extractRawText.trim())
                 }
                 onClick={() => void handleRunAiExtraction()}
@@ -2474,7 +2477,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
       )}
 
       {/* Submit Template Publicly Modal */}
-      {submitModalPreset && (
+      {!IS_ADDON && submitModalPreset && (
         <SubmitPublicModal
           preset={submitModalPreset}
           discordUser={discordUser}

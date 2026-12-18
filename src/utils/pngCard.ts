@@ -122,21 +122,35 @@ async function renderPortraitPng(avatarSrc: string | undefined, name: string): P
 }
 
 /** Builds the character card PNG and downloads it. */
-export async function downloadCharacterPng(params: {
+/**
+ * Render the PNG card (portrait with the card JSON embedded) and return its
+ * bytes + filename, without downloading. downloadCharacterPng and the addon
+ * build's files.save export both use this.
+ */
+export async function renderCharacterPngCard(params: {
   card: unknown;
   avatarSrc?: string;
   name: string;
-}): Promise<void> {
+}): Promise<{ bytes: Uint8Array<ArrayBuffer>; filename: string }> {
   const png = await renderPortraitPng(params.avatarSrc, params.name);
   const withCard = embedCardInPng(png, JSON.stringify(params.card));
   const slug = (params.name || 'character')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '');
-  const url = URL.createObjectURL(new Blob([withCard as Uint8Array<ArrayBuffer>], { type: 'image/png' }));
+  return { bytes: withCard as Uint8Array<ArrayBuffer>, filename: `${slug || 'character'}.png` };
+}
+
+export async function downloadCharacterPng(params: {
+  card: unknown;
+  avatarSrc?: string;
+  name: string;
+}): Promise<void> {
+  const { bytes, filename } = await renderCharacterPngCard(params);
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${slug || 'character'}.png`;
+  a.download = filename;
   document.body.appendChild(a);
   a.click();
   a.remove();

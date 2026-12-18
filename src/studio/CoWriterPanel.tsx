@@ -1,4 +1,5 @@
 import { Send, SlidersHorizontal, Sparkles, Square } from 'lucide-react';
+import { IS_ADDON } from '../config';
 import type { AiAssistAction, ApiConfig, PresetField } from '../types';
 import { estimateTokens, isRosterField } from '../utils/tokens';
 import { Button } from '../ui';
@@ -53,6 +54,9 @@ export function CoWriterPanel({
   rosterSuggestError = null,
   rosterSuggestNote = null,
 }: CoWriterPanelProps) {
+  // Addon build: the text connection is Mezzanine's, so treat it as always present.
+  const hasModel = IS_ADDON || !!apiConfig.selectedModel;
+  const modelName = IS_ADDON ? 'your Mezzanine text connection' : apiConfig.selectedModel;
   if (!currentField) {
     return <p className="text-xs text-muted">Select a step to co-write it with the AI.</p>;
   }
@@ -67,22 +71,24 @@ export function CoWriterPanel({
               AI suggestions for &ldquo;{currentField.label}&rdquo;
             </h2>
             <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-              {apiConfig.selectedModel
-                ? `Using ${apiConfig.selectedModel} · Grounded in the world steps filled so far`
+              {hasModel
+                ? `Using ${modelName} · Grounded in the world steps filled so far`
                 : 'No OpenAI-compatible model selected yet'}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onOpenApiSetup}
-            className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:border-blue-500 hover:text-blue-600 dark:border-zinc-800 dark:text-zinc-300 dark:hover:text-blue-400"
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-            <span>{apiConfig.selectedModel ? 'Change Model' : 'Connect API'}</span>
-          </button>
+          {!IS_ADDON && (
+            <button
+              type="button"
+              onClick={onOpenApiSetup}
+              className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:border-blue-500 hover:text-blue-600 dark:border-zinc-800 dark:text-zinc-300 dark:hover:text-blue-400"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>{apiConfig.selectedModel ? 'Change Model' : 'Connect API'}</span>
+            </button>
+          )}
         </div>
 
-        {!apiConfig.selectedModel ? (
+        {!hasModel ? (
           <div className="flex flex-col justify-between gap-3 rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-[#1C1C22] sm:flex-row sm:items-center">
             <p className="text-sm text-zinc-600 dark:text-zinc-300">
               Connect OpenRouter, OpenAI, DeepSeek, Ollama, or any OpenAI-compatible server and fetch
@@ -144,22 +150,24 @@ export function CoWriterPanel({
             AI Co-Writer for &ldquo;{currentField.label}&rdquo;
           </h2>
           <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-            {apiConfig.selectedModel
-              ? `Using ${apiConfig.selectedModel} · Scoped strictly to this step using prior completed steps as context`
+            {hasModel
+              ? `Using ${modelName} · Scoped strictly to this step using prior completed steps as context`
               : 'No OpenAI-compatible model selected yet'}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onOpenApiSetup}
-          className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:border-blue-500 hover:text-blue-600 dark:border-zinc-800 dark:text-zinc-300 dark:hover:text-blue-400"
-        >
-          <SlidersHorizontal className="h-3.5 w-3.5" />
-          <span>{apiConfig.selectedModel ? 'Change Model' : 'Connect API'}</span>
-        </button>
+        {!IS_ADDON && (
+          <button
+            type="button"
+            onClick={onOpenApiSetup}
+            className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:border-blue-500 hover:text-blue-600 dark:border-zinc-800 dark:text-zinc-300 dark:hover:text-blue-400"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <span>{apiConfig.selectedModel ? 'Change Model' : 'Connect API'}</span>
+          </button>
+        )}
       </div>
 
-      {!apiConfig.selectedModel ? (
+      {!hasModel ? (
         <div className="flex flex-col justify-between gap-3 rounded-xl border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-[#1C1C22] sm:flex-row sm:items-center">
           <p className="text-sm text-zinc-600 dark:text-zinc-300">
             Connect OpenRouter, OpenAI, DeepSeek, Ollama, or any OpenAI-compatible server and fetch models to

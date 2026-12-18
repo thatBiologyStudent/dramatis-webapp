@@ -42,8 +42,18 @@ import { requestFieldAssistance, requestRosterSuggestions } from '../utils/opena
 import { AvatarFrame } from './AvatarFrame';
 import { ImageCropDialog } from './ImageCropDialog';
 import { buildPortraitPrompt, openAlembicPortrait } from '../utils/alembic';
-import { downloadCharacterPng } from '../utils/pngCard';
+import { downloadCharacterPng, renderCharacterPngCard } from '../utils/pngCard';
 import { withBase } from '../utils/base';
+import { IS_ADDON } from '../config';
+import { getMz } from '../addon/mz';
+import {
+  compiledCardHash,
+  finishAddon,
+  generatePortraitViaHost,
+  saveBytesViaHost,
+  saveDraftToMezzanine,
+  saveTextFileViaHost,
+} from '../addon/actions';
 import { Chip, Segmented } from '../ui';
 import { safeGet, safeSet } from '../lib/storage';
 import { useIsMobile } from '../hooks/useIsMobile';
@@ -129,6 +139,24 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
   const generateWithAlembic = () => {
     setAlembicError(null);
     setAlembicHint(false);
+    if (IS_ADDON) {
+      // Addon build: no popups — generate through the user's Mezzanine image
+      // connection and store the result as the draft's portrait directly.
+      void (async () => {
+        try {
+          const dataUrl = await generatePortraitViaHost(character, preset);
+          onUpdateCharacter((prev) => ({
+            ...prev,
+            avatarUrl: dataUrl,
+            updatedAt: new Date().toISOString(),
+          }));
+          await getMz()?.ui.toast({ type: 'success', title: 'Portrait generated' });
+        } catch (err) {
+          setAlembicError(err instanceof Error ? err.message : 'Could not generate the portrait.');
+        }
+      })();
+      return;
+    }
     alembicCleanup.current?.();
     try {
       alembicCleanup.current = openAlembicPortrait(
@@ -181,6 +209,9 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
   const [rosterSuggestLoading, setRosterSuggestLoading] = useState(false);
   const [rosterSuggestError, setRosterSuggestError] = useState<string | null>(null);
   const [rosterSuggestNote, setRosterSuggestNote] = useState<string | null>(null);
+  // Addon build: Mezzanine save/done state for the studio header.
+  const [addonSaving, setAddonSaving] = useState(false);
+  const [doneDialogOpen, setDoneDialogOpen] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -334,6 +365,14 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
   };
 
   const downloadFile = (content: string, filename: string, mime: string) => {
+    if (IS_ADDON) {
+      // Anchor downloads are blocked in the sandboxed frame: use the host's
+      // save dialog instead.
+      void saveTextFileViaHost(filename, content).then((saved) => {
+        if (!saved) setAlembicError('The file could not be saved.');
+      });
+      return;
+    }
     const blob = new Blob([content], { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -345,9 +384,68 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  /** Addon build: hash of the card as currently compiled, for the saved/unsaved hint. */
+  const currentCardHash = useMemo(
+    () => (IS_ADDON ? compiledCardHash(character, preset) : ''),
+    [character, preset]
+  );
+  const addonDirty = IS_ADDON && currentCardHash !== (character.mezzanineSavedHash ?? '');
+
+  /** Addon build: save the draft as a Mezzanine card (create or update).
+   *  Returns the card id, or null when the save failed. */
+  const saveToMezzanine = async (): Promise<string | null> => {
+    setAddonSaving(true);
+    try {
+      const { id: cardId, hash } = await saveDraftToMezzanine(character, preset);
+      onUpdateCharacter((prev) => ({
+        ...prev,
+        mezzanineCardId: cardId,
+        mezzanineSavedHash: hash,
+        updatedAt: new Date().toISOString(),
+      }));
+      await getMz()?.ui.toast({
+        type: 'success',
+        title: character.mezzanineCardId ? 'Card updated in Mezzanine' : 'Card saved to Mezzanine',
+        description: character.name || undefined,
+      });
+      return cardId;
+    } catch (err) {
+      setAlembicError(err instanceof Error ? err.message : 'Could not save to Mezzanine.');
+      return null;
+    } finally {
+      setAddonSaving(false);
+    }
+  };
+
+  /** Addon build: Done — save first when the draft changed since the last
+   *  save, then close. With no card yet, ask in-page whether to leave
+   *  without saving (the sandbox blocks confirm()). */
+  const handleAddonDone = async () => {
+    if (!character.mezzanineCardId) {
+      setDoneDialogOpen(true);
+      return;
+    }
+    if (addonDirty) {
+      const id = await saveToMezzanine();
+      if (!id) return;
+    }
+    await finishAddon(character.mezzanineCardId);
+  };
+
+  const handleDoneDialogSave = async () => {
+    const id = await saveToMezzanine();
+    setDoneDialogOpen(false);
+    if (id) await finishAddon(id);
+  };
+
+  const handleDoneDialogLeave = async () => {
+    setDoneDialogOpen(false);
+    await finishAddon(undefined);
+  };
+
   const handleAiAssist = async (action: AiAssistAction) => {
     if (!currentField) return;
-    if (!apiConfig.baseUrl.trim() || !apiConfig.selectedModel.trim()) {
+    if (!IS_ADDON && (!apiConfig.baseUrl.trim() || !apiConfig.selectedModel.trim())) {
       setAiError('Connect an OpenAI-compatible API and select a model in Settings first.');
       return;
     }
@@ -388,7 +486,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
   /** Ask the AI for 3 new roster entries (People / Places steps); appends them to the roster. */
   const handleSuggestRoster = async () => {
     if (!currentField || !isRosterField(currentField)) return;
-    if (!apiConfig.baseUrl.trim() || !apiConfig.selectedModel.trim()) {
+    if (!IS_ADDON && (!apiConfig.baseUrl.trim() || !apiConfig.selectedModel.trim())) {
       setRosterSuggestError('Connect an OpenAI-compatible API and select a model in Settings first.');
       return;
     }
@@ -1369,15 +1467,33 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                   <button
                     type="button"
                     title="A picture of your character with the whole card inside. Wyvern, SillyTavern and Chub can import it."
-                    onClick={() =>
+                    onClick={() => {
+                      if (IS_ADDON) {
+                        // Sandbox blocks anchor downloads: save through the host dialog.
+                        void (async () => {
+                          try {
+                            const { bytes, filename } = await renderCharacterPngCard({
+                              card: compileCharacterCardV2(character, preset),
+                              avatarSrc: character.avatarUrl ? withBase(character.avatarUrl) : undefined,
+                              name: character.name,
+                            });
+                            await saveBytesViaHost(filename, bytes, 'image/png');
+                          } catch (err) {
+                            setAlembicError(
+                              err instanceof Error ? err.message : 'Could not create the PNG card.'
+                            );
+                          }
+                        })();
+                        return;
+                      }
                       void downloadCharacterPng({
                         card: compileCharacterCardV2(character, preset),
                         avatarSrc: character.avatarUrl ? withBase(character.avatarUrl) : undefined,
                         name: character.name,
                       }).catch((err: unknown) =>
                         window.alert(err instanceof Error ? err.message : 'Could not create the PNG card.')
-                      )
-                    }
+                      );
+                    }}
                     className="inline-flex items-center gap-2 min-h-[44px] rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-medium text-[#1A1208] hover:bg-blue-700 transition-colors cursor-pointer"
                   >
                     <Download className="w-4 h-4" />
@@ -1419,6 +1535,27 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                     <Download className="w-4 h-4" />
                     <span>Export Markdown (.md)</span>
                   </button>
+                  {IS_ADDON && (
+                    <>
+                      <button
+                        type="button"
+                        title="Save this card to your Mezzanine library (later saves update the same card)"
+                        onClick={() => void saveToMezzanine()}
+                        className="inline-flex items-center gap-2 min-h-[44px] rounded-xl bg-[#D99B3E] px-5 py-2.5 text-sm font-medium text-[#1A1208] hover:bg-[#E5AB52] transition-colors cursor-pointer"
+                      >
+                        <Download className="w-4 h-4" />
+                        <span>Save to Mezzanine</span>
+                      </button>
+                      <button
+                        type="button"
+                        title="Close Dramatis and return to Mezzanine"
+                        onClick={() => void handleAddonDone()}
+                        className="inline-flex items-center gap-2 min-h-[44px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#1C1C22] px-4 py-2.5 text-sm font-medium text-zinc-800 dark:text-zinc-200 hover:border-blue-500 transition-colors cursor-pointer"
+                      >
+                        <span>Done</span>
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
             </div>
@@ -1426,6 +1563,53 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
 
   const overlays = (
     <>
+      {/* Addon build: Done with no card saved yet — ask before leaving
+          (the sandbox blocks confirm(), so this is an in-page dialog). */}
+      {doneDialogOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Leave without saving"
+        >
+          <div className="w-full max-w-sm space-y-4 rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#16161B] p-5 shadow-2xl">
+            <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+              Leave without saving?
+            </h2>
+            <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">
+              This draft has not been saved to Mezzanine yet. Save it first, or leave — the
+              draft stays here in Dramatis either way.
+            </p>
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                disabled={addonSaving}
+                onClick={() => void handleDoneDialogSave()}
+                className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-[#D99B3E] px-4 py-2 text-sm font-medium text-[#1A1208] hover:bg-[#E5AB52] disabled:opacity-40 transition-colors cursor-pointer"
+              >
+                {addonSaving ? 'Saving…' : 'Save to Mezzanine & Done'}
+              </button>
+              <button
+                type="button"
+                disabled={addonSaving}
+                onClick={() => void handleDoneDialogLeave()}
+                className="inline-flex min-h-[42px] items-center justify-center rounded-xl border border-zinc-200 dark:border-zinc-800 px-4 py-2 text-sm font-medium text-zinc-700 dark:text-zinc-300 hover:border-blue-500 transition-colors cursor-pointer"
+              >
+                Leave without saving
+              </button>
+              <button
+                type="button"
+                disabled={addonSaving}
+                onClick={() => setDoneDialogOpen(false)}
+                className="inline-flex min-h-[38px] items-center justify-center rounded-xl px-4 py-2 text-xs font-medium text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {alembicImage && (
         <ImageCropDialog
           src={alembicImage}
@@ -1570,10 +1754,54 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
     />
   );
 
+  // Addon build: Mezzanine save/done controls, shared by the desktop studio
+  // header and the compact phone bar.
+  const addonControls = IS_ADDON
+    ? {
+        saveLabel: character.mezzanineCardId ? 'Update in Mezzanine' : 'Save to Mezzanine',
+        dirty: addonDirty,
+        busy: addonSaving,
+        onSave: () => void saveToMezzanine(),
+        onDone: () => void handleAddonDone(),
+      }
+    : undefined;
+
   if (isMobile) {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
-        <div className="shrink-0 border-b border-[#212129] bg-[#0F0F13] px-3 py-2">
+        <div className="shrink-0 border-b border-[#212129] bg-[#0F0F13] px-3 py-2 space-y-2">
+          {addonControls && (
+            <div className="flex items-center gap-2">
+              <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-[#ECEAE4]">
+                {character.name || 'Untitled'}
+              </span>
+              <span
+                className={`shrink-0 text-[11px] ${
+                  addonControls.dirty ? 'text-[#D99B3E]' : 'text-[#6BC28B]'
+                }`}
+              >
+                {addonControls.dirty ? 'Unsaved' : 'Saved'}
+              </span>
+              <button
+                type="button"
+                onClick={addonControls.onSave}
+                disabled={addonControls.busy}
+                title={addonControls.saveLabel}
+                className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg bg-[#D99B3E] px-3 py-1.5 text-xs font-medium text-[#1A1208] transition-colors hover:bg-[#E5AB52] disabled:opacity-50 cursor-pointer"
+              >
+                {addonControls.busy ? 'Saving…' : addonControls.saveLabel.startsWith('Update') ? 'Update' : 'Save'}
+              </button>
+              <button
+                type="button"
+                onClick={addonControls.onDone}
+                disabled={addonControls.busy}
+                title="Done — close Dramatis and return to Mezzanine"
+                className="inline-flex min-h-[36px] shrink-0 items-center rounded-lg border border-[#272731] bg-[#16161C] px-3 py-1.5 text-xs font-medium text-[#ECEAE4] transition-colors hover:bg-[#21212B] disabled:opacity-50 cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          )}
           <Segmented
             value={phonePane}
             onChange={setPhonePane}
@@ -1614,6 +1842,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
         onPreview={() => setPreviewOpen(true)}
         onExport={() => setActiveStep(totalSteps)}
         onOpenSettings={onOpenApiSetup}
+        addonControls={addonControls}
       />
       <div className="flex min-h-0 flex-1">
         <StepRail

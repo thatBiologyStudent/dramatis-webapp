@@ -3,6 +3,7 @@ import { Check, Copy, Globe, Loader2, ShieldCheck, X } from 'lucide-react';
 import type { CreatorPreset, DiscordUser } from '../types';
 import { generateClientVerificationCode } from '../utils/communityClient';
 import { CreatorAvatarPicker } from './AvatarFrame';
+import { safeGet, safeSet } from '../lib/storage';
 
 /** Last-used public creator details, so repeat publishers don't retype them. */
 const CREATOR_PROFILE_KEY = 'dramatis_creator_profile';
@@ -16,7 +17,7 @@ interface SavedCreatorProfile {
 
 function loadCreatorProfile(): SavedCreatorProfile {
   try {
-    const raw = localStorage.getItem(CREATOR_PROFILE_KEY);
+    const raw = safeGet(CREATOR_PROFILE_KEY);
     return raw ? (JSON.parse(raw) as SavedCreatorProfile) : {};
   } catch {
     return {};
@@ -25,7 +26,7 @@ function loadCreatorProfile(): SavedCreatorProfile {
 
 function saveCreatorProfile(profile: SavedCreatorProfile) {
   try {
-    localStorage.setItem(CREATOR_PROFILE_KEY, JSON.stringify(profile));
+    safeSet(CREATOR_PROFILE_KEY, JSON.stringify(profile));
   } catch {
     // storage full or blocked: not important
   }

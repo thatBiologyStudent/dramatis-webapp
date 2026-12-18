@@ -5,7 +5,13 @@
  * thatbio.vercel.app), which portraits fill quickly. IndexedDB has room for far
  * more, so the real copy lives there. Older data in localStorage is picked up
  * once (migration) when IndexedDB has nothing yet.
+ *
+ * In the Mezzanine addon build the frame is sandboxed and both browser stores
+ * throw, so these route through the addon storage bridge (mz.storage) instead.
  */
+
+import { IS_ADDON } from '../config';
+import { addonGet, addonSet } from '../addon/storageBridge';
 
 const DB_NAME = 'dramatis';
 const STORE = 'kv';
@@ -50,6 +56,15 @@ function openDb(): Promise<IDBDatabase> {
 }
 
 export async function idbGet<T>(key: string): Promise<T | undefined> {
+  if (IS_ADDON) {
+    const raw = addonGet(key);
+    if (raw === null) return undefined;
+    try {
+      return JSON.parse(raw) as T;
+    } catch {
+      return undefined;
+    }
+  }
   const db = await openDb();
   return new Promise((resolve, reject) => {
     const req = db.transaction(STORE, 'readonly').objectStore(STORE).get(key);
@@ -59,6 +74,10 @@ export async function idbGet<T>(key: string): Promise<T | undefined> {
 }
 
 export async function idbSet(key: string, value: unknown): Promise<void> {
+  if (IS_ADDON) {
+    addonSet(key, JSON.stringify(value));
+    return;
+  }
   const db = await openDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, 'readwrite');

@@ -26,6 +26,7 @@ import { Button, Segmented } from '../ui';
 import { APP_VERSION } from '../changelog';
 import { WhatsNewDialog } from '../shell/WhatsNew';
 import { CommunityLinks } from './CommunityLinks';
+import { IS_ADDON } from '../config';
 
 type SettingsSection = 'providers' | 'cowriter' | 'data' | 'about';
 
@@ -35,6 +36,12 @@ const SECTIONS: { id: SettingsSection; label: string; icon: LucideIcon }[] = [
   { id: 'data', label: 'Local data', icon: HardDrive },
   { id: 'about', label: 'About', icon: Info },
 ];
+
+// Addon build: no connection settings (Mezzanine owns the connection), no
+// local-data section (backup downloads and PWA install do not fit the frame).
+const VISIBLE_SECTIONS = IS_ADDON
+  ? SECTIONS.filter((s) => s.id === 'cowriter' || s.id === 'about')
+  : SECTIONS;
 
 interface ApiSettingsViewProps {
   apiConfig: ApiConfig;
@@ -57,7 +64,7 @@ export const ApiSettingsView: React.FC<ApiSettingsViewProps> = ({
   const [testStatus, setTestStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
   const backupInputRef = useRef<HTMLInputElement | null>(null);
-  const [section, setSection] = useState<SettingsSection>('providers');
+  const [section, setSection] = useState<SettingsSection>(IS_ADDON ? 'cowriter' : 'providers');
   const [whatsNewOpen, setWhatsNewOpen] = useState(false);
 
   const filteredModels = useMemo(() => {
@@ -133,12 +140,12 @@ export const ApiSettingsView: React.FC<ApiSettingsViewProps> = ({
             size="sm"
             value={section}
             onChange={setSection}
-            options={SECTIONS.map((s) => ({ value: s.id, label: s.label }))}
+            options={VISIBLE_SECTIONS.map((s) => ({ value: s.id, label: s.label }))}
             className="flex w-full justify-between"
           />
         </div>
         <div className="hidden space-y-0.5 md:block">
-          {SECTIONS.map((s) => {
+          {VISIBLE_SECTIONS.map((s) => {
             const active = section === s.id;
             return (
               <button
@@ -160,8 +167,13 @@ export const ApiSettingsView: React.FC<ApiSettingsViewProps> = ({
       </nav>
 
       <div className="min-w-0 flex-1">
+      {IS_ADDON && (
+        <p className="mb-4 rounded-lg border border-[#23232B] bg-[#101014] px-3 py-2 text-xs text-[#9C988D]">
+          Dramatis uses your Mezzanine text connection. Image generation uses your Mezzanine image connection.
+        </p>
+      )}
       {/* Section 1: Providers (API connection, models, keys) */}
-      {section === 'providers' && (
+      {!IS_ADDON && section === 'providers' && (
       <section className="space-y-6">
         <div>
           <h2 className="text-[11px] font-medium text-[#9C988D]">API connection</h2>
@@ -448,7 +460,7 @@ export const ApiSettingsView: React.FC<ApiSettingsViewProps> = ({
       )}
 
       {/* Section 3: Local data (install app, workspace backup) */}
-      {section === 'data' && (
+      {!IS_ADDON && section === 'data' && (
       <section className="space-y-5">
         <h2 className="text-[11px] font-medium text-[#9C988D]">Offline app &amp; data</h2>
 
@@ -531,10 +543,12 @@ export const ApiSettingsView: React.FC<ApiSettingsViewProps> = ({
               What&apos;s new
             </Button>
           </div>
-          <div>
-            <p className="mb-1.5 text-[11px] font-medium text-[#9C988D]">Community</p>
-            <CommunityLinks variant="footer" />
-          </div>
+          {!IS_ADDON && (
+            <div>
+              <p className="mb-1.5 text-[11px] font-medium text-[#9C988D]">Community</p>
+              <CommunityLinks variant="footer" />
+            </div>
+          )}
         </section>
       )}
       </div>

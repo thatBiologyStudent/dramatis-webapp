@@ -2,6 +2,7 @@ import { Wand2 } from 'lucide-react';
 import type { CharacterDraft } from '../types';
 import { AvatarFrame } from '../components/AvatarFrame';
 import { cx } from '../ui';
+import { IS_ADDON } from '../config';
 
 interface PortraitTabProps {
   character: CharacterDraft;
@@ -11,7 +12,7 @@ interface PortraitTabProps {
   alembicHint: boolean;
 }
 
-/** Inspector "Portrait" tab: large editable portrait + the Alembic handoff button. */
+/** Inspector "Portrait" tab: large editable portrait + the generate button. */
 export function PortraitTab({
   character,
   onUpdateCharacter,
@@ -41,7 +42,12 @@ export function PortraitTab({
       <button
         type="button"
         onClick={onGenerate}
-        title={alembicError || 'Open Alembic Generative Studio with a portrait request for this character'}
+        title={
+          alembicError ||
+          (IS_ADDON
+            ? 'Generate a portrait with your Mezzanine image connection'
+            : 'Open Alembic Generative Studio with a portrait request for this character')
+        }
         className={cx(
           'inline-flex w-full items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors',
           alembicError
@@ -50,10 +56,12 @@ export function PortraitTab({
         )}
       >
         <Wand2 className="h-3.5 w-3.5 text-accent" />
-        <span>{alembicError ? 'Pop-up blocked' : 'Generate with Alembic'}</span>
+        <span>
+          {alembicError ? 'Generation failed' : IS_ADDON ? 'Generate portrait' : 'Generate with Alembic'}
+        </span>
       </button>
       {alembicError && <p className="text-[11px] leading-relaxed text-crimson">{alembicError}</p>}
-      {alembicHint && (
+      {!IS_ADDON && alembicHint && (
         <p className="text-[11px] leading-relaxed text-accent2">
           Alembic didn&apos;t answer. It may have been updating: close its window and click again.
         </p>

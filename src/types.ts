@@ -135,6 +135,17 @@ export interface CharacterDraft {
   activeStepIndex: number;
   createdAt: string;
   updatedAt: string;
+  /**
+   * Addon build only: the Mezzanine card id this draft was imported from /
+   * last saved to. "Save to Mezzanine" passes it back so later saves update
+   * the same card instead of creating a new one.
+   */
+  mezzanineCardId?: string;
+  /**
+   * Addon build only: hash of the compiled card as last saved to Mezzanine.
+   * Compared against the current compile to show "Saved" / "Unsaved changes".
+   */
+  mezzanineSavedHash?: string;
 }
 
 export interface ApiConfig {

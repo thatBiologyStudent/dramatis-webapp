@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Upload, User } from 'lucide-react';
 import { withBase } from '../utils/base';
 import { CropAspect, ImageCropDialog, readFileAsDataUrl } from './ImageCropDialog';
+import { IS_ADDON } from '../config';
+import { pickFileViaHost } from '../addon/actions';
 
 interface AvatarFrameProps {
   src?: string;
@@ -52,6 +54,18 @@ export const AvatarFrame: React.FC<AvatarFrameProps> = ({
     void readFileAsDataUrl(file).then(setCropSrc).catch(() => undefined);
   };
 
+  /** Addon build: file inputs are unreliable in the sandboxed frame, so pick
+   *  through the host's dialog instead. */
+  const openPicker = () => {
+    if (IS_ADDON) {
+      void pickFileViaHost(['.png', '.jpg', '.jpeg', '.webp', '.gif'], 'dataUrl').then((picked) => {
+        if (picked?.dataUrl) setCropSrc(picked.dataUrl);
+      });
+      return;
+    }
+    inputRef.current?.click();
+  };
+
   const showImage = Boolean(src) && !imgFailed;
 
   return (
@@ -82,7 +96,7 @@ export const AvatarFrame: React.FC<AvatarFrameProps> = ({
           />
           <button
             type="button"
-            onClick={() => inputRef.current?.click()}
+            onClick={openPicker}
             title="Upload portrait"
             aria-label="Upload character portrait"
             className="absolute inset-0 flex items-center justify-center bg-black/55 opacity-0 hover:opacity-100 focus-visible:opacity-100 transition-opacity text-white cursor-pointer"

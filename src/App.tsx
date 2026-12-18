@@ -1,5 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { idbGet, idbSet, requestPersistentStorage, withTimeout } from './utils/storage';
+import { safeGet, safeSet } from './lib/storage';
+import { IS_ADDON } from './config';
+import { getMz } from './addon/mz';
+import { addonRemove } from './addon/storageBridge';
+import { saveDraftToMezzanine } from './addon/actions';
+import type { AddonContext } from './addon/sdk/mezzanine';
 import { X } from 'lucide-react';
 import {
   ApiConfig,
@@ -54,6 +60,15 @@ const STORAGE_KEYS = {
   API_CONFIG: 'dramatis_api_config_v1',
 };
 
+/**
+ * Addon build storage layout: mezzanine storage allows 5 MB per value, and a
+ * draft with a portrait data URL can approach that, so drafts are stored one
+ * per key (`dramatis_draft_<id>`) with an index key listing the ids — never
+ * one big array blob. (Web build: unchanged, one array in localStorage/IDB.)
+ */
+const ADDON_CHARACTER_INDEX_KEY = 'dramatis_character_index_v1';
+const addonDraftKey = (id: string) => `dramatis_draft_${id}`;
+
 const DEFAULT_API_CONFIG: ApiConfig = {
   baseUrl: 'https://openrouter.ai/api/v1',
   apiKey: '',
@@ -67,7 +82,7 @@ const DEFAULT_API_CONFIG: ApiConfig = {
 
 function safeReadJson<T>(key: string, fallback: T): T {
   try {
-    const raw = localStorage.getItem(key);
+    const raw = safeGet(key);
     if (!raw) return fallback;
     return JSON.parse(raw) as T;
   } catch {
@@ -132,6 +147,13 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      if (IS_ADDON) {
+        // Addon frame: no Discord session, server status or admin review (those
+        // need popups and cookies). Public presets still load — communityClient
+        // routes that one call through mz.net.fetch in addon mode.
+        if (!cancelled) await refreshCommunityData(null);
+        return;
+      }
       try {
         const status = await fetchServerStatus();
         if (!cancelled) setServerStatus(status);
@@ -342,12 +364,8 @@ export default function App() {
   });
 
   const [activeCharacterId, setActiveCharacterId] = useState<string>(() => {
-    try {
-      const savedId = localStorage.getItem(STORAGE_KEYS.ACTIVE_CHAR);
-      if (savedId) return savedId;
-    } catch {
-      // ignore
-    }
+    const savedId = safeGet(STORAGE_KEYS.ACTIVE_CHAR);
+    if (savedId) return savedId;
     return STARTER_CHARACTERS[0]?.id ?? '';
   });
 
@@ -379,6 +397,14 @@ export default function App() {
   // Only write to IndexedDB in a session where reading it worked, so an older copy can never
   // overwrite newer data there after a failed or slow load.
   const idbUsable = useRef(false);
+  // Addon build: ids of the drafts currently stored under their own keys, so
+  // deleted drafts can be removed from mezzanine storage too.
+  const addonDraftIds = useRef<string[]>([]);
+  // Latest characters for async closures (e.g. the launch-context effect).
+  const charactersRef = useRef(characters);
+  useEffect(() => {
+    charactersRef.current = characters;
+  }, [characters]);
   useEffect(() => {
     let cancelled = false;
     requestPersistentStorage();
@@ -386,7 +412,9 @@ export default function App() {
       try {
         const [storedChars, storedPresets] = await withTimeout(
           Promise.all([
-            idbGet<CharacterDraft[]>(STORAGE_KEYS.CHARACTERS),
+            IS_ADDON
+              ? loadAddonCharacters()
+              : idbGet<CharacterDraft[]>(STORAGE_KEYS.CHARACTERS),
             idbGet<CreatorPreset[]>(STORAGE_KEYS.CUSTOM_PRESETS),
           ]),
           3000
@@ -394,6 +422,7 @@ export default function App() {
         if (cancelled) return;
         if (Array.isArray(storedChars)) {
           setCharacters(storedChars.filter((c) => RETIRED_EXAMPLE_CHARACTERS[c.id] !== c.updatedAt));
+          if (IS_ADDON) addonDraftIds.current = storedChars.map((c) => c.id);
         }
         if (Array.isArray(storedPresets)) setCustomPresets(storedPresets);
         idbUsable.current = true;
@@ -407,7 +436,34 @@ export default function App() {
     };
   }, []);
 
+  /** Addon build: read the draft index, then each draft under its own key. */
+  const loadAddonCharacters = async (): Promise<CharacterDraft[] | undefined> => {
+    const index = await idbGet<string[]>(ADDON_CHARACTER_INDEX_KEY);
+    if (!Array.isArray(index)) return undefined;
+    const drafts = await Promise.all(index.map((id) => idbGet<CharacterDraft>(addonDraftKey(id))));
+    return drafts.filter((d): d is CharacterDraft => Boolean(d));
+  };
+
   const persist = useCallback(async (key: string, value: unknown) => {
+    // Addon build: drafts go one per key (5 MB per value limit in mezzanine
+    // storage), with an index key listing the ids.
+    if (IS_ADDON && key === STORAGE_KEYS.CHARACTERS) {
+      const drafts = value as CharacterDraft[];
+      const ids = drafts.map((d) => d.id);
+      try {
+        await withTimeout(idbSet(ADDON_CHARACTER_INDEX_KEY, ids), 5000);
+        await Promise.all(drafts.map((d) => withTimeout(idbSet(addonDraftKey(d.id), d), 5000)));
+        const removed = addonDraftIds.current.filter((id) => !ids.includes(id));
+        for (const id of removed) addonRemove(addonDraftKey(id));
+        addonDraftIds.current = ids;
+        setSaveError(null);
+      } catch {
+        setSaveError(
+          'Your latest changes could not be saved (addon storage is full or blocked). Save the card to Mezzanine to keep it safe.'
+        );
+      }
+      return;
+    }
     let savedSomewhere = false;
     try {
       localStorage.setItem(key, JSON.stringify(value));
@@ -442,25 +498,81 @@ export default function App() {
 
   // Persist active character
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.ACTIVE_CHAR, activeCharacterId);
-    } catch {
-      // ignore
-    }
+    safeSet(STORAGE_KEYS.ACTIVE_CHAR, activeCharacterId);
   }, [activeCharacterId]);
 
   // Persist API config (strip apiKey unless user explicitly opted in)
   useEffect(() => {
-    try {
-      const toSave: ApiConfig = {
-        ...apiConfig,
-        apiKey: apiConfig.rememberKey ? apiConfig.apiKey : '',
-      };
-      localStorage.setItem(STORAGE_KEYS.API_CONFIG, JSON.stringify(toSave));
-    } catch {
-      // ignore
-    }
+    const toSave: ApiConfig = {
+      ...apiConfig,
+      apiKey: apiConfig.rememberKey ? apiConfig.apiKey : '',
+    };
+    safeSet(STORAGE_KEYS.API_CONFIG, JSON.stringify(toSave));
   }, [apiConfig]);
+
+  // Addon build: handle the launch context — the New Card menu
+  // ({action:'newCard', contributionId}) or a card editor action
+  // ({action:'cardAction', contributionId, cardId}). Runs once, after storage
+  // has loaded so the import is not overwritten by the initial state.
+  const launchHandled = useRef(false);
+  useEffect(() => {
+    if (!IS_ADDON || !storageReady || launchHandled.current) return;
+    launchHandled.current = true;
+    const host = getMz();
+    if (!host) return;
+    void (async () => {
+      let ctx: AddonContext | null = null;
+      try {
+        ctx = await host.context();
+      } catch {
+        return;
+      }
+      if (!ctx) return;
+      if (ctx.action === 'newCard') {
+        const wantWorld = ctx.contributionId === 'world';
+        const preset = wantWorld
+          ? allPresets.find((p) => p.cardKind === 'world') ?? allPresets[0]
+          : BUILT_IN_PRESETS[0];
+        const now = new Date().toISOString();
+        const name = wantWorld ? 'Untitled World' : 'Untitled Character';
+        const created: CharacterDraft = {
+          id: `char-${Date.now()}`,
+          name,
+          tagline: '',
+          presetId: preset.id,
+          avatarUrl: '',
+          values: buildInitialValuesForPreset(preset, name, false),
+          includeExtraStandardFields: false,
+          depthPromptDepth: 4,
+          completedFieldIds: [],
+          activeStepIndex: 0,
+          createdAt: now,
+          updatedAt: now,
+        };
+        setCharacters((prev) => [created, ...prev]);
+        setActiveCharacterId(created.id);
+        setView('studio');
+        return;
+      }
+      // cardAction: import the Mezzanine card into a draft, keeping its id so
+      // "Save to Mezzanine" updates the same card instead of creating a new one.
+      // If a draft for this card already exists, open it instead of importing
+      // a duplicate.
+      const existing = charactersRef.current.find((c) => c.mezzanineCardId === ctx.cardId);
+      if (existing) {
+        setActiveCharacterId(existing.id);
+        setView('studio');
+        return;
+      }
+      try {
+        const got = await host.cards.get(ctx.cardId);
+        handleImportV2Card(JSON.stringify(got.card), got.portrait, got.id);
+      } catch (err) {
+        console.warn('Could not import the Mezzanine card', err);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storageReady, allPresets]);
 
   const activeCharacter = useMemo(() => {
     return characters.find((c) => c.id === activeCharacterId) || characters[0];
@@ -585,7 +697,7 @@ export default function App() {
     });
   };
 
-  const handleImportV2Card = (rawJson: string, avatarUrl?: string): { ok: boolean; error?: string } => {
+  const handleImportV2Card = (rawJson: string, avatarUrl?: string, mezzanineCardId?: string): { ok: boolean; error?: string } => {
     try {
       const parsed = JSON.parse(rawJson);
       const data = parsed?.data && typeof parsed.data === 'object' ? parsed.data : parsed;
@@ -631,6 +743,7 @@ export default function App() {
             updatedAt: nowWorld,
             npcs: world.npcs,
             locations: world.locations,
+            ...(mezzanineCardId ? { mezzanineCardId } : {}),
           };
           setCharacters((prev) => [importedWorld, ...prev]);
           setActiveCharacterId(importedWorld.id);
@@ -763,6 +876,7 @@ export default function App() {
         activeStepIndex: 0,
         createdAt: now,
         updatedAt: now,
+        ...(mezzanineCardId ? { mezzanineCardId } : {}),
       };
 
       setCharacters((prev) => [imported, ...prev]);
@@ -774,6 +888,40 @@ export default function App() {
         ok: false,
         error: err instanceof Error ? `Invalid JSON: ${err.message}` : 'Could not read JSON file.',
       };
+    }
+  };
+
+  /** Addon build: save a draft as a Mezzanine card (create, or update when the
+   *  draft already has a mezzanineCardId), then remember the returned id. */
+  const handleSaveToMezzanine = async (character: CharacterDraft): Promise<void> => {
+    const host = getMz();
+    const preset = allPresets.find((p) => p.id === character.presetId) ?? allPresets[0];
+    if (!host || !preset) return;
+    try {
+      const { id: cardId, hash } = await saveDraftToMezzanine(character, preset);
+      setCharacters((prev) =>
+        prev.map((c) =>
+          c.id === character.id
+            ? {
+                ...c,
+                mezzanineCardId: cardId,
+                mezzanineSavedHash: hash,
+                updatedAt: new Date().toISOString(),
+              }
+            : c
+        )
+      );
+      await host.ui.toast({
+        type: 'success',
+        title: character.mezzanineCardId ? 'Card updated in Mezzanine' : 'Card saved to Mezzanine',
+        description: character.name || undefined,
+      });
+    } catch (err) {
+      await host.ui.toast({
+        type: 'error',
+        title: 'Could not save to Mezzanine',
+        description: err instanceof Error ? err.message : String(err),
+      });
     }
   };
 
@@ -831,6 +979,7 @@ export default function App() {
     deleteCharacter: handleDeleteCharacter,
     importV2Card: handleImportV2Card,
     openSettings: () => setSettingsOpen(true),
+    saveToMezzanine: handleSaveToMezzanine,
   };
 
   const saveErrorAlert = saveError ? (

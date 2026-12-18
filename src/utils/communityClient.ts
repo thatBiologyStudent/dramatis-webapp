@@ -1,8 +1,20 @@
 import { withBase } from './base';
+import { IS_ADDON } from '../config';
+import { getMz } from '../addon/mz';
 import type { CreatorPreset, DiscordUser, ServerCommunityStatus } from '../types';
 
 // Held strictly in JS memory (never written to localStorage/sessionStorage)
 let memoryAuthToken: string | null = null;
+
+/**
+ * The public presets endpoint as an absolute URL. On thatbio.vercel.app the
+ * app is served under /tools/dramatis/ (APP_BASE), so the API lives there too
+ * — verified live: /tools/dramatis/api/presets/public answers, /api/... 404s.
+ * The addon frame cannot use relative URLs (its origin is the mzaddon
+ * protocol), so addon mode fetches this absolute URL through mz.net.fetch;
+ * 'thatbio.vercel.app' is declared in the addon manifest's network list.
+ */
+const PUBLIC_PRESETS_URL = 'https://thatbio.vercel.app/tools/dramatis/api/presets/public';
 
 export function setMemoryAuthToken(token: string | null): void {
   memoryAuthToken = token;
@@ -90,6 +102,18 @@ export async function logoutDiscordSession(): Promise<void> {
 }
 
 export async function fetchPublicCommunityPresets(): Promise<CreatorPreset[]> {
+  if (IS_ADDON) {
+    // Addon frame: direct fetch to thatbio.vercel.app would be CSP-blocked;
+    // net.fetch is host-checked against the manifest's declared network.
+    const host = getMz();
+    if (!host) return [];
+    const res = await host.net.fetch({ url: PUBLIC_PRESETS_URL });
+    if (res.status < 200 || res.status >= 300) {
+      throw new Error(`Request failed (HTTP ${res.status})`);
+    }
+    const data = JSON.parse(res.body) as { presets?: CreatorPreset[] };
+    return Array.isArray(data.presets) ? data.presets : [];
+  }
   const res = await fetch(withBase('/api/presets/public'), {
     credentials: 'include',
     headers: buildApiHeaders(false),

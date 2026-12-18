@@ -1,6 +1,35 @@
 import { AiAssistAction, ApiConfig, CharacterDraft, CreatorPreset, PresetField } from '../types';
 import { resolveFieldTemplate } from '../data/presets';
 import { getEffectivePresetFields, isFieldUntouchedTemplate, isRosterField } from './tokens';
+import { IS_ADDON } from '../config';
+import { getMz } from '../addon/mz';
+
+/**
+ * Addon build: chat through the user's Mezzanine text connection instead of a
+ * direct fetch. The addon never sees a URL, key or model — Mezzanine owns the
+ * connection. Temperature is clamped to the API's 0–2 range.
+ */
+export async function addonChat(params: {
+  messages: { role: 'system' | 'user' | 'assistant'; content: string }[];
+  maxTokens?: number;
+  temperature?: number;
+  stream?: boolean;
+  onDelta?: (delta: string) => void;
+  signal?: AbortSignal;
+}): Promise<{ text: string; finishReason?: string }> {
+  const host = getMz();
+  if (!host) throw new Error('The Mezzanine connection is not ready yet.');
+  return host.llm.chat({
+    messages: params.messages,
+    maxTokens: params.maxTokens,
+    temperature:
+      params.temperature !== undefined ? Math.min(2, Math.max(0, params.temperature)) : undefined,
+    stream: params.stream,
+    onDelta: params.onDelta,
+    signal: params.signal,
+    task: 'creation',
+  });
+}
 
 export interface ProviderPresetOption {
   id: string;
@@ -143,6 +172,18 @@ export async function fetchCompatibleModels(baseUrl: string, apiKey: string): Pr
 }
 
 export async function testCompatibleModel(config: ApiConfig): Promise<string> {
+  if (IS_ADDON) {
+    // Addon build: the connection is Mezzanine's; just ping it.
+    const result = await addonChat({
+      messages: [
+        { role: 'system', content: 'Reply with two words: Connection ready.' },
+        { role: 'user', content: 'Ping' },
+      ],
+      maxTokens: 24,
+      temperature: 0.2,
+    });
+    return result.text.trim() || 'Model responded successfully.';
+  }
   const cleanBase = normalizeBaseUrl(config.baseUrl);
   if (!config.selectedModel.trim()) {
     throw new Error('Select or enter a Model ID before testing.');
@@ -217,8 +258,9 @@ export async function requestFieldAssistance({
   signal,
 }: FieldAssistParams): Promise<string> {
   const outputLimit = stepOutputLimit(config, field, actionMode);
-  const cleanBase = normalizeBaseUrl(config.baseUrl);
-  if (!config.selectedModel.trim()) {
+  // Addon build: no base URL or model selection — Mezzanine owns the connection.
+  const cleanBase = IS_ADDON ? '' : normalizeBaseUrl(config.baseUrl);
+  if (!IS_ADDON && !config.selectedModel.trim()) {
     throw new Error('No model selected. Open API Setup to fetch models and pick one.');
   }
 
@@ -273,6 +315,28 @@ export async function requestFieldAssistance({
     `Task: ${actionInstructionMap[actionMode]}`,
     userDirection.trim() ? `Creator Direction: ${userDirection.trim()}` : '',
   ].filter(Boolean);
+
+  if (IS_ADDON) {
+    // Streaming through Mezzanine: deltas accumulate into the same onChunk
+    // (accumulated text) callback the SSE parser used.
+    let accumulated = '';
+    const result = await addonChat({
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPromptParts.join('\n\n') },
+      ],
+      maxTokens: outputLimit,
+      temperature: config.temperature,
+      stream: true,
+      signal,
+      onDelta: (delta) => {
+        accumulated += delta;
+        if (onChunk) onChunk(accumulated);
+      },
+    });
+    if (isLengthStop(result.finishReason)) onTruncated?.(outputLimit);
+    return (accumulated || result.text).trim();
+  }
 
   const response = await fetch(`${cleanBase}/chat/completions`, {
     method: 'POST',
@@ -428,8 +492,9 @@ export async function requestRosterSuggestions({
   kind,
   signal,
 }: RosterSuggestionParams): Promise<RosterSuggestion[]> {
-  const cleanBase = normalizeBaseUrl(config.baseUrl);
-  if (!config.selectedModel.trim()) {
+  // Addon build: no base URL or model selection — Mezzanine owns the connection.
+  const cleanBase = IS_ADDON ? '' : normalizeBaseUrl(config.baseUrl);
+  if (!IS_ADDON && !config.selectedModel.trim()) {
     throw new Error('No model selected. Open Settings to fetch models and pick one.');
   }
 
@@ -469,6 +534,19 @@ export async function requestRosterSuggestions({
   ]
     .filter(Boolean)
     .join('\n\n');
+
+  if (IS_ADDON) {
+    const result = await addonChat({
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+      maxTokens: Math.min(Math.max(config.maxTokens || 0, 3000), 16000),
+      temperature: config.temperature,
+      signal,
+    });
+    return parseRosterSuggestions(result.text, existingNames);
+  }
 
   const response = await fetch(`${cleanBase}/chat/completions`, {
     method: 'POST',

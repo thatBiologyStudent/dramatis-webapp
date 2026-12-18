@@ -6,11 +6,22 @@ import {
   getEffectivePresetFields,
   isFieldFilled,
 } from '../utils/tokens';
-import { downloadCharacterPng, imageFileToStoredPortrait } from '../utils/pngCard';
+import { downloadCharacterPng, imageFileToStoredPortrait, renderCharacterPngCard } from '../utils/pngCard';
 import { extractCharaJsonFromPng } from '../utils/templateExtractor';
 import { withBase } from '../utils/base';
+import { IS_ADDON } from '../config';
+import { pickFileViaHost, saveBytesViaHost, saveTextFileViaHost } from '../addon/actions';
 import { Button, cx } from '../ui';
 import { useShell } from './ShellContext';
+
+/** Decode a data URL to bytes (addon file picks come back as data URLs). */
+function dataUrlToBytes(dataUrl: string): Uint8Array {
+  const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
 
 /** Step progress, computed the same way CharacterLibrary did. */
 export function characterProgress(character: CharacterDraft, preset: CreatorPreset | undefined) {
@@ -86,7 +97,47 @@ export function useCardImport() {
     />
   );
 
-  return { input, open: () => fileRef.current?.click(), error };
+  /** Addon build: file inputs are unreliable in the sandboxed frame, so the
+   *  host's file dialog picks the card (PNG as data URL, JSON as text). */
+  const openAddonPicker = () => {
+    void (async () => {
+      try {
+        const picked = await pickFileViaHost(['.png', '.json'], 'dataUrl');
+        if (!picked?.dataUrl) return;
+        const bytes = dataUrlToBytes(picked.dataUrl);
+        if (/\.png$/i.test(picked.name) || picked.dataUrl.startsWith('data:image/png')) {
+          const json = extractCharaJsonFromPng(bytes.buffer as ArrayBuffer);
+          if (!json) {
+            setError('This PNG has no character card inside. Use a character card PNG or a .json card.');
+            return;
+          }
+          const avatar = await imageFileToStoredPortrait(
+            new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/png' })
+          ).catch(() => '');
+          const res = importV2Card(json, avatar || undefined);
+          setError(res.ok ? null : res.error || 'Could not import this character card.');
+          return;
+        }
+        const text = new TextDecoder().decode(bytes);
+        const res = importV2Card(text);
+        setError(res.ok ? null : res.error || 'Could not import Character Card V2 JSON.');
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Could not read that file.');
+      }
+    })();
+  };
+
+  return {
+    input,
+    open: () => {
+      if (IS_ADDON) {
+        openAddonPicker();
+        return;
+      }
+      fileRef.current?.click();
+    },
+    error,
+  };
 }
 
 /** Search input + Mezzanine-style filter track (All · Characters · Worlds). */
@@ -239,7 +290,7 @@ export function CharacterRow({
   preset: CreatorPreset | undefined;
   active: boolean;
 }) {
-  const { openCharacter, duplicateCharacter, deleteCharacter } = useShell();
+  const { openCharacter, duplicateCharacter, deleteCharacter, saveToMezzanine } = useShell();
   const [menu, setMenu] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const { filled, total } = characterProgress(character, preset);
@@ -256,6 +307,11 @@ export function CharacterRow({
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/(^-|-$)/g, '');
+    if (IS_ADDON) {
+      // Anchor downloads are blocked in the sandbox: host save dialog instead.
+      void saveTextFileViaHost(`${slug || 'character'}.card-v2.json`, json);
+      return;
+    }
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -269,6 +325,15 @@ export function CharacterRow({
 
   const exportPng = async () => {
     if (!preset) return;
+    if (IS_ADDON) {
+      const { bytes, filename } = await renderCharacterPngCard({
+        card: compileCharacterCardV2(character, preset),
+        avatarSrc: character.avatarUrl ? withBase(character.avatarUrl) : undefined,
+        name: character.name,
+      });
+      await saveBytesViaHost(filename, bytes, 'image/png');
+      return;
+    }
     await downloadCharacterPng({
       card: compileCharacterCardV2(character, preset),
       avatarSrc: character.avatarUrl ? withBase(character.avatarUrl) : undefined,
@@ -370,6 +435,20 @@ export function CharacterRow({
               >
                 Export V2 JSON
               </Button>
+              {IS_ADDON && saveToMezzanine && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="w-full justify-start"
+                  icon={<Download size={13} />}
+                  onClick={() => {
+                    closeMenu();
+                    void saveToMezzanine(character);
+                  }}
+                >
+                  Save to Mezzanine
+                </Button>
+              )}
               <Button
                 variant="ghost"
                 size="sm"

@@ -96,6 +96,16 @@ Environment variables (see `.env.example`):
 
 Keep the secrets in your host's environment settings, never in the repository.
 
+## Use inside Mezzanine
+
+Dramatis also builds as an addon for [Mezzanine](https://github.com/thatBiologyStudent/mezzanine-roleplay-frontend), the desktop/Android roleplay app — same codebase, behind a build flag (`IS_ADDON` in `src/config.ts`); the web app is unchanged.
+
+- `npm run dev:addon` — dev server on http://localhost:5191 (CORS open, for Mezzanine's sandboxed frames). Load it in Mezzanine via **Settings → Addons → Developer**.
+- `npm run build:addon && npm run pack:addon` — builds `dist-addon/` and packs `release/dev.thatbio.dramatis-<version>.mzaddon`. Install via **Settings → Addons → Install from file…**, or from GitHub with `thatBiologyStudent/dramatis-webapp`.
+- Releases: tag `addon-v<version>` (matching `addon/manifest.json`); `.github/workflows/addon-release.yml` builds, packs and attaches the `.mzaddon` to the GitHub release. Versions with a `-` suffix (like `0.4.0-beta.1`) become pre-releases, which Mezzanine's Beta channel picks up.
+
+In the addon, AI calls go through your Mezzanine text/image connections, drafts are stored in Mezzanine's addon storage, and **Save to Mezzanine** writes cards straight into your library. Community publishing, Discord sign-in and the Alembic popup are hidden there; public presets still load.
+
 ## License
 
 Dramatis is licensed under the [GNU Affero General Public License v3.0](LICENSE). You can use, change and share it, including running your own hosted copy, as long as you publish your changes under the same license, also when people only use your copy over the web.

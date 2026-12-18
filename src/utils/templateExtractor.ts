@@ -1,5 +1,6 @@
 import { ApiConfig, CreatorPreset } from '../types';
-import { normalizeBaseUrl } from './openaiClient';
+import { IS_ADDON } from '../config';
+import { addonChat, normalizeBaseUrl } from './openaiClient';
 import { validateAndParsePresetJson } from './tokens';
 
 export interface ParsedCharacterSource {
@@ -358,8 +359,8 @@ export async function extractPresetFromCharacter(params: {
   signal?: AbortSignal;
 }): Promise<CreatorPreset> {
   const { config, source, options, signal } = params;
-  const cleanBase = normalizeBaseUrl(config.baseUrl);
-  if (!config.selectedModel.trim()) {
+  const cleanBase = IS_ADDON ? '' : normalizeBaseUrl(config.baseUrl);
+  if (!IS_ADDON && !config.selectedModel.trim()) {
     throw new Error('No AI model selected. Open API Setup to connect your endpoint and pick a model.');
   }
 
@@ -478,35 +479,50 @@ export async function extractPresetFromCharacter(params: {
   const MAX_CONTINUATIONS = 3;
   let rawContent = '';
   for (let attempt = 0; attempt <= MAX_CONTINUATIONS; attempt++) {
-    const response = await fetch(`${cleanBase}/chat/completions`, {
-      method: 'POST',
-      headers: buildHeaders(config.apiKey, cleanBase),
-      signal,
-      body: JSON.stringify({
-        model: config.selectedModel.trim(),
+    let part: string;
+    let cutOff: boolean;
+    if (IS_ADDON) {
+      // Addon build: chat through Mezzanine's text connection. The addon API
+      // caps maxTokens at 16384.
+      const result = await addonChat({
         messages,
+        maxTokens: Math.min(16384, extractionMaxTokens),
         temperature: 0.25,
-        max_tokens: extractionMaxTokens,
-        stream: false,
-      }),
-    });
+        signal,
+      });
+      part = result.text;
+      cutOff = result.finishReason === 'length' || result.finishReason === 'max_tokens';
+    } else {
+      const response = await fetch(`${cleanBase}/chat/completions`, {
+        method: 'POST',
+        headers: buildHeaders(config.apiKey, cleanBase),
+        signal,
+        body: JSON.stringify({
+          model: config.selectedModel.trim(),
+          messages,
+          temperature: 0.25,
+          max_tokens: extractionMaxTokens,
+          stream: false,
+        }),
+      });
 
-    if (!response.ok) {
-      let detail = '';
-      try {
-        const errJson = await response.json();
-        detail = errJson?.error?.message || errJson?.message || '';
-      } catch {
-        // ignore
+      if (!response.ok) {
+        let detail = '';
+        try {
+          const errJson = await response.json();
+          detail = errJson?.error?.message || errJson?.message || '';
+        } catch {
+          // ignore
+        }
+        throw new Error(`AI extraction failed (HTTP ${response.status})${detail ? `: ${detail}` : ''}`);
       }
-      throw new Error(`AI extraction failed (HTTP ${response.status})${detail ? `: ${detail}` : ''}`);
-    }
 
-    const payload = await response.json();
-    const choice = payload?.choices?.[0];
-    const part: string = choice?.message?.content || '';
+      const payload = await response.json();
+      const choice = payload?.choices?.[0];
+      part = choice?.message?.content || '';
+      cutOff = choice?.finish_reason === 'length' || choice?.finish_reason === 'max_tokens';
+    }
     rawContent += part;
-    const cutOff = choice?.finish_reason === 'length' || choice?.finish_reason === 'max_tokens';
     if (!cutOff || !part) break;
 
     messages.push(
