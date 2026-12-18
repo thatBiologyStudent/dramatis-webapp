@@ -4,7 +4,7 @@ export const CHANGELOG: { version: string; date: string; title: string; items: s
     date: '2026-12-18',
     title: 'Mezzanine addon',
     items: [
-      'Dramatis now also runs inside Mezzanine 0.4 as an addon: build character and world cards with your Mezzanine connections, and they land straight in your Mezzanine library.',
+      'Dramatis now also runs inside Mezzanine 0.9 as an addon: build character and world cards with your Mezzanine connections, and they land straight in your Mezzanine library.',
       'Install it in Mezzanine under Settings, Addons, Discover. The website works as before and keeps exporting cards as files.',
     ],
   },
