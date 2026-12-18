@@ -1,19 +1,15 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { withBase } from './utils/base';
+import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { idbGet, idbSet, requestPersistentStorage, withTimeout } from './utils/storage';
-
-// Optional "back to" link, set at build time (e.g. on thatbio.vercel.app). Hidden when unset.
-const BACK_URL: string = import.meta.env.VITE_BACK_URL || '';
-const BACK_LABEL: string = import.meta.env.VITE_BACK_LABEL || 'Back';
-import { ArrowLeft, BookOpen, Layers, SlidersHorizontal, Users, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import {
   ApiConfig,
   AppView,
   CharacterDraft,
   CreatorPreset,
   DiscordUser,
+  DraftLocation,
+  DraftNpc,
   ServerCommunityStatus,
-  WorkspaceMode,
 } from './types';
 import {
   BUILT_IN_PRESETS,
@@ -22,6 +18,7 @@ import {
   STARTER_CHARACTERS,
 } from './data/presets';
 import { getEffectivePresetFields, getMissingStandardFields } from './utils/tokens';
+import { parseWorldCard } from './utils/worldCard';
 import {
   deleteCommunityPresetApi,
   fetchAdminReviewQueue,
@@ -38,20 +35,23 @@ import {
 } from './utils/communityClient';
 import { StepBuilder } from './components/StepBuilder';
 import { PresetStudio } from './components/PresetStudio';
-import { CharacterLibrary } from './components/CharacterLibrary';
 import { ApiSettingsView } from './components/ApiSettingsView';
 import { AvatarFrame } from './components/AvatarFrame';
 import { CreatorPageLink } from './components/CreatorPageLink';
-import { CommunityLinks } from './components/CommunityLinks';
 import { OfflineIndicator } from './components/PWAInstallButton';
+import { Chip, Dialog } from './ui';
+import { useIsMobile } from './hooks/useIsMobile';
+import { ShellProvider, type ShellState } from './shell/ShellContext';
+import { AppShell } from './shell/AppShell';
+import { Welcome } from './shell/Welcome';
+import { PhoneTabs } from './shell/PhoneTabs';
+import { CharactersPane } from './shell/CharactersPane';
 
 const STORAGE_KEYS = {
   CUSTOM_PRESETS: 'dramatis_custom_presets_v1',
   CHARACTERS: 'dramatis_characters_v1',
   ACTIVE_CHAR: 'dramatis_active_character_v1',
-  MODE: 'dramatis_mode_v1',
   API_CONFIG: 'dramatis_api_config_v1',
-  THEME: 'dramatis_theme_v1',
 };
 
 const DEFAULT_API_CONFIG: ApiConfig = {
@@ -78,30 +78,10 @@ function safeReadJson<T>(key: string, fallback: T): T {
 export default function App() {
   const [view, setView] = useState<AppView>('characters');
 
-  const [isDark, setIsDark] = useState<boolean>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.THEME);
-      if (saved === 'dark') return true;
-      if (saved === 'light') return false;
-      return window.matchMedia('(prefers-color-scheme: dark)').matches;
-    } catch {
-      return false;
-    }
-  });
-
+  // Dark only (Mezzanine look): index.html sets class="dark"; keep it enforced.
   useEffect(() => {
-    const root = document.documentElement;
-    if (isDark) {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
-    try {
-      localStorage.setItem(STORAGE_KEYS.THEME, isDark ? 'dark' : 'light');
-    } catch {
-      // ignore
-    }
-  }, [isDark]);
+    document.documentElement.classList.add('dark');
+  }, []);
 
   const [customPresets, setCustomPresets] = useState<CreatorPreset[]>(() =>
     safeReadJson<CreatorPreset[]>(STORAGE_KEYS.CUSTOM_PRESETS, [])
@@ -371,15 +351,6 @@ export default function App() {
     return STARTER_CHARACTERS[0]?.id ?? '';
   });
 
-  const [mode, setMode] = useState<WorkspaceMode>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.MODE);
-      return saved === 'ai' ? 'ai' : 'manual';
-    } catch {
-      return 'manual';
-    }
-  });
-
   const [apiConfig, setApiConfig] = useState<ApiConfig>(() => {
     const saved = safeReadJson<Partial<ApiConfig>>(STORAGE_KEYS.API_CONFIG, {});
     return {
@@ -395,6 +366,10 @@ export default function App() {
   const [newCharTagline, setNewCharTagline] = useState('');
   const [newCharPresetId, setNewCharPresetId] = useState<string>(BUILT_IN_PRESETS[0].id);
   const [newCharIncludeExtra, setNewCharIncludeExtra] = useState<boolean>(false);
+
+  // Settings opens as a dialog over the current view (replaces the old 'api' page)
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const isMobile = useIsMobile();
 
   // Characters and presets live in IndexedDB (room for portraits). The first render uses the
   // localStorage copy; once IndexedDB has answered, its copy wins. Nothing is written back
@@ -474,15 +449,6 @@ export default function App() {
     }
   }, [activeCharacterId]);
 
-  // Persist workspace mode
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.MODE, mode);
-    } catch {
-      // ignore
-    }
-  }, [mode]);
-
   // Persist API config (strip apiKey unless user explicitly opted in)
   useEffect(() => {
     try {
@@ -524,9 +490,11 @@ export default function App() {
   const handleCreateNewCharacter = (e: React.FormEvent) => {
     e.preventDefault();
     const now = new Date().toISOString();
-    const charName = newCharName.trim() || 'Untitled Character';
     const selectedPreset =
       allPresets.find((p) => p.id === newCharPresetId) || allPresets[0];
+    const charName =
+      newCharName.trim() ||
+      (selectedPreset?.cardKind === 'world' ? 'Untitled World' : 'Untitled Character');
     const seededValues = selectedPreset
       ? buildInitialValuesForPreset(selectedPreset, charName, newCharIncludeExtra)
       : {};
@@ -626,6 +594,51 @@ export default function App() {
       }
 
       const dramatisExt = data?.extensions?.dramatis;
+
+      // World cards without a Dramatis extension: parse into the Miniworlds preset
+      if (!dramatisExt) {
+        const world = parseWorldCard(data);
+        const worldPreset = allPresets.find((p) => p.id === 'preset-thatbio-miniworlds');
+        if (world && worldPreset) {
+          const worldValues: Record<string, string> = {};
+          const setVal = (id: string, v: string) => {
+            if (v.trim()) worldValues[id] = v;
+          };
+          setVal('mw-premise', world.premise);
+          setVal('mw-rules', world.rules);
+          setVal('mw-scenario', world.scenario);
+          setVal('mw-first-mes', world.firstMes);
+          setVal('mw-alt', world.alternateGreetings.join('\n---\n'));
+          setVal('mw-system', world.systemPrompt);
+          setVal('mw-post', world.postHistory);
+          setVal('mw-tags', world.tags.join(', '));
+          const nowWorld = new Date().toISOString();
+          const importedWorld: CharacterDraft = {
+            id: `char-${Date.now()}`,
+            name: data.name.trim() || 'Imported World',
+            tagline: 'Imported world card',
+            presetId: worldPreset.id,
+            avatarUrl: avatarUrl || '',
+            values: worldValues,
+            standardOverrides: {},
+            includeExtraStandardFields: false,
+            depthPromptDepth: 4,
+            completedFieldIds: Object.keys(worldValues).filter(
+              (k) => (worldValues[k] || '').trim().length > 0
+            ),
+            activeStepIndex: 0,
+            createdAt: nowWorld,
+            updatedAt: nowWorld,
+            npcs: world.npcs,
+            locations: world.locations,
+          };
+          setCharacters((prev) => [importedWorld, ...prev]);
+          setActiveCharacterId(importedWorld.id);
+          setView('studio');
+          return { ok: true };
+        }
+      }
+
       const matchedPreset =
         allPresets.find((p) => p.id === dramatisExt?.presetId) || BUILT_IN_PRESETS[0];
 
@@ -710,6 +723,29 @@ export default function App() {
         }
       }
 
+      // Restore world-card rosters (People / Places) from Dramatis world exports
+      const rosterStr = (v: unknown) => (typeof v === 'string' ? v : '');
+      const rosterKeywords = (v: unknown) =>
+        Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string') : undefined;
+      const rosterObjects = (raw: unknown): Record<string, unknown>[] =>
+        Array.isArray(raw)
+          ? raw.filter((e): e is Record<string, unknown> => Boolean(e) && typeof e === 'object')
+          : [];
+      const importedNpcs: DraftNpc[] = rosterObjects(dramatisExt?.npcs).map((e, i) => ({
+        id: typeof e.id === 'string' && e.id ? e.id : `npc-${Date.now()}-${i}`,
+        name: rosterStr(e.name),
+        short_description: rosterStr(e.short_description),
+        visual_tags: rosterStr(e.visual_tags),
+        keywords: rosterKeywords(e.keywords),
+      }));
+      const importedLocations: DraftLocation[] = rosterObjects(dramatisExt?.locations).map((e, i) => ({
+        id: typeof e.id === 'string' && e.id ? e.id : `loc-${Date.now()}-${i}`,
+        name: rosterStr(e.name),
+        description: rosterStr(e.description),
+        visual_tags: rosterStr(e.visual_tags),
+        keywords: rosterKeywords(e.keywords),
+      }));
+
       const now = new Date().toISOString();
       const imported: CharacterDraft = {
         id: `char-${Date.now()}`,
@@ -719,6 +755,8 @@ export default function App() {
         avatarUrl: avatarUrl || '',
         values,
         standardOverrides,
+        ...(Array.isArray(dramatisExt?.npcs) ? { npcs: importedNpcs } : {}),
+        ...(Array.isArray(dramatisExt?.locations) ? { locations: importedLocations } : {}),
         includeExtraStandardFields: includeExtra,
         depthPromptDepth,
         completedFieldIds: Object.keys(values).filter((k) => (values[k] || '').trim().length > 0),
@@ -776,239 +814,150 @@ export default function App() {
     }
   };
 
-  const navItems: { id: AppView; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-    { id: 'characters', label: 'Characters', icon: Users },
-    { id: 'presets', label: 'Presets', icon: Layers },
-    { id: 'studio', label: 'Studio', icon: BookOpen },
-    { id: 'api', label: 'API Setup', icon: SlidersHorizontal },
-  ];
+  const openCharacter = (id: string) => {
+    setActiveCharacterId(id);
+    setView('studio');
+  };
+
+  const shellValue: ShellState = {
+    characters,
+    presets: allPresets,
+    activeCharacterId,
+    view,
+    setView,
+    openCharacter,
+    openNewCharacterModal,
+    duplicateCharacter: handleDuplicateCharacter,
+    deleteCharacter: handleDeleteCharacter,
+    importV2Card: handleImportV2Card,
+    openSettings: () => setSettingsOpen(true),
+  };
+
+  const saveErrorAlert = saveError ? (
+    <div
+      role="alert"
+      className="shrink-0 border-b border-red-500/40 bg-red-950/80 px-4 py-2.5 text-center text-xs text-red-200"
+    >
+      {saveError}
+    </div>
+  ) : null;
+
+  const stepBuilder =
+    activeCharacter && activePreset ? (
+      <StepBuilder
+        character={activeCharacter}
+        preset={activePreset}
+        allPresets={allPresets}
+        apiConfig={apiConfig}
+        onUpdateCharacter={updateActiveCharacter}
+        onOpenApiSetup={() => setSettingsOpen(true)}
+        onSwitchPreset={handleSwitchCharacterPreset}
+      />
+    ) : null;
+
+  const presetStudio = (
+    <PresetStudio
+      presets={allPresets}
+      apiConfig={apiConfig}
+      discordUser={discordUser}
+      authLoading={authLoading}
+      authError={authError}
+      serverStatus={serverStatus}
+      mySubmissions={mySubmissions}
+      pendingReviews={pendingReviews}
+      onSignInDiscord={handleSignInDiscord}
+      onSignOutDiscord={handleSignOutDiscord}
+      onSubmitPublicPreset={handleSubmitPublicPreset}
+      onUpdateCommunityPreset={handleUpdateCommunityPreset}
+      onDeleteCommunityPreset={handleDeleteCommunityPreset}
+      onReviewCommunityPreset={handleReviewCommunityPreset}
+      onRefreshCommunity={() => void refreshCommunityData(discordUser)}
+      onSavePreset={handleSavePreset}
+      onDeletePreset={handleDeletePreset}
+      onStartCharacterWithPreset={(presetId) => openNewCharacterModal(presetId)}
+      onOpenApiSetup={() => setSettingsOpen(true)}
+      onOpenSettings={() => setSettingsOpen(true)}
+    />
+  );
+
+  // Desktop centre: StepBuilder keeps its own header (the one view without the 57px bar).
+  let desktopCentre: ReactNode;
+  if (view === 'studio' && stepBuilder) {
+    // StepBuilder draws its own 57px header and manages its own scroll columns
+    desktopCentre = stepBuilder;
+  } else if (view === 'presets') {
+    // PresetStudio draws its own 57px header (with the preset actions) and scroll columns
+    desktopCentre = presetStudio;
+  } else {
+    // 'characters', or 'studio' with no character: the Welcome view (own 57px header)
+    desktopCentre = <Welcome />;
+  }
+
+  const phoneTitle =
+    view === 'studio' ? activeCharacter?.name || 'Studio' : view === 'presets' ? 'Presets' : 'Characters';
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8F9FA] text-[#0F1115] dark:bg-[#090A0D] dark:text-[#F1F3F5]">
-      {/* Strict 3-Zone Top Navigation Bar */}
-      <header className="sticky top-0 z-30 h-14 border-b border-zinc-200 dark:border-zinc-800/90 bg-white/90 dark:bg-[#090A0D]/90 backdrop-blur-md">
-        <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3 sm:gap-8">
-          {/* Zone 1: Brand logo + wordmark */}
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          {BACK_URL && (
-            <a
-              href={BACK_URL}
-              title={`Back to ${BACK_LABEL}`}
-              className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 dark:border-zinc-800 px-2 py-1 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-950 dark:hover:text-zinc-50 hover:border-zinc-400 dark:hover:border-zinc-600 whitespace-nowrap"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>{BACK_LABEL}</span>
-            </a>
-          )}
-          <button
-            type="button"
-            onClick={() => setView('characters')}
-            className="inline-flex items-center gap-2.5 font-display text-lg font-bold tracking-tight text-zinc-950 dark:text-zinc-50 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <img
-              src={withBase('/assets/aistudio/image_8ee5925a.png')}
-              alt="Dramatis logo"
-              className="w-8 h-8 rounded-lg object-cover ring-1 ring-zinc-200 dark:ring-zinc-800 shrink-0"
-            />
-            <span className={BACK_URL ? 'hidden sm:inline' : ''}>Dramatis</span>
-          </button>
-          </div>
-
-          {/* Zone 2: 4 clean single-line text navigation links */}
-          <nav
-            aria-label="Primary navigation"
-            className="hidden md:flex items-center gap-7 text-sm font-medium"
-          >
-            {navItems.map((item) => {
-              const active = view === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setView(item.id)}
-                  className={`relative py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                    active
-                      ? 'text-zinc-950 dark:text-zinc-50'
-                      : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100'
-                  }`}
-                >
-                  {item.label}
-                  {active && (
-                    <span className="absolute left-0 right-0 -bottom-[17px] h-0.5 bg-blue-600 dark:bg-blue-500" />
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-
-          {/* Zone 3: Discord, bug report and the primary action */}
-          <div className="shrink-0 flex items-center gap-1.5 sm:gap-2">
-            <CommunityLinks />
-            <button
-              type="button"
-              onClick={() => openNewCharacterModal()}
-              className="min-h-[38px] rounded-lg bg-zinc-950 dark:bg-zinc-100 px-4 py-1.5 text-xs font-medium text-white dark:text-zinc-950 hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              New Character
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {/* Main Active Workspace */}
-      {saveError && (
-        <div
-          role="alert"
-          className="sticky top-14 z-20 border-b border-red-300/70 dark:border-red-500/40 bg-red-50 dark:bg-red-950/80 px-4 py-2.5 text-center text-xs text-red-700 dark:text-red-200"
-        >
-          {saveError}
-        </div>
-      )}
-
-      <main className="flex-1">
-        {view === 'studio' && !activeCharacter && (
-          <div className="max-w-xl mx-auto px-4 pt-20 pb-24 text-center space-y-4">
-            <h1 className="font-display text-2xl font-semibold text-zinc-900 dark:text-zinc-50">
-              No character open yet
-            </h1>
-            <p className="text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
-              The Studio is where you write a character step by step. Start a new character, or open one from the Characters page.
-            </p>
-            <div className="flex flex-wrap items-center justify-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => openNewCharacterModal()}
-                className="min-h-[42px] rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 cursor-pointer"
-              >
-                New Character
-              </button>
-              <button
-                type="button"
-                onClick={() => setView('characters')}
-                className="min-h-[42px] rounded-xl border border-zinc-200 dark:border-zinc-800 px-4 py-2 text-sm font-medium text-zinc-700 dark:text-zinc-300 cursor-pointer"
-              >
-                Go to Characters
-              </button>
+    <ShellProvider value={shellValue}>
+      <div className="flex h-dvh flex-col overflow-hidden bg-[#0B0B0D] text-[#ECEAE4]">
+        {isMobile ? (
+          <>
+            {/* slim phone top bar */}
+            <header className="flex h-12 shrink-0 items-center border-b border-[#212129] bg-[#0F0F13] px-4">
+              <span className="truncate font-display text-[15px] font-semibold text-[#ECEAE4]">{phoneTitle}</span>
+            </header>
+            {saveErrorAlert}
+            <div className="flex min-h-0 flex-1 flex-col">
+              {view === 'characters' && <CharactersPane />}
+              {view === 'studio' && (stepBuilder ?? <Welcome showHeader={false} />)}
+              {view === 'presets' && presetStudio}
             </div>
-          </div>
-        )}
-
-        {view === 'studio' && activeCharacter && activePreset && (
-          <StepBuilder
-            character={activeCharacter}
-            preset={activePreset}
-            allPresets={allPresets}
-            mode={mode}
-            onChangeMode={setMode}
-            apiConfig={apiConfig}
-            isDark={isDark}
-            onToggleTheme={() => setIsDark((prev) => !prev)}
-            onUpdateCharacter={updateActiveCharacter}
-            onOpenApiSetup={() => setView('api')}
-            onOpenCharacters={() => setView('characters')}
-            onSwitchPreset={handleSwitchCharacterPreset}
+            <PhoneTabs />
+          </>
+        ) : (
+          <AppShell
+            centre={
+              <>
+                {saveErrorAlert}
+                {desktopCentre}
+              </>
+            }
           />
         )}
 
-        {view === 'presets' && (
-          <PresetStudio
-            presets={allPresets}
-            apiConfig={apiConfig}
-            discordUser={discordUser}
-            authLoading={authLoading}
-            authError={authError}
-            serverStatus={serverStatus}
-            mySubmissions={mySubmissions}
-            pendingReviews={pendingReviews}
-            onSignInDiscord={handleSignInDiscord}
-            onSignOutDiscord={handleSignOutDiscord}
-            onSubmitPublicPreset={handleSubmitPublicPreset}
-            onUpdateCommunityPreset={handleUpdateCommunityPreset}
-            onDeleteCommunityPreset={handleDeleteCommunityPreset}
-            onReviewCommunityPreset={handleReviewCommunityPreset}
-            onRefreshCommunity={() => void refreshCommunityData(discordUser)}
-            onSavePreset={handleSavePreset}
-            onDeletePreset={handleDeletePreset}
-            onStartCharacterWithPreset={(presetId) => openNewCharacterModal(presetId)}
-            onOpenApiSetup={() => setView('api')}
-          />
-        )}
-
-        {view === 'characters' && (
-          <CharacterLibrary
-            characters={characters}
-            activeCharacterId={activeCharacterId}
-            presets={allPresets}
-            onSelectCharacter={(id) => {
-              setActiveCharacterId(id);
-              setView('studio');
-            }}
-            onDuplicateCharacter={handleDuplicateCharacter}
-            onDeleteCharacter={handleDeleteCharacter}
-            onOpenNewCharacterModal={() => openNewCharacterModal()}
-            onImportV2Card={handleImportV2Card}
-          />
-        )}
-
-        {view === 'api' && (
+        {/* Settings dialog over the current view (replaces the old 'api' page) */}
+        <Dialog
+          open={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          title="Settings"
+          width={880}
+          fullscreen={isMobile}
+          className={isMobile ? undefined : 'flex max-h-[88vh] flex-col'}
+          contentClassName="min-h-0 flex-1 overflow-y-auto"
+        >
           <ApiSettingsView
             apiConfig={apiConfig}
-            onUpdateApiConfig={(patch) =>
-              setApiConfig((prev) => ({ ...prev, ...patch }))
-            }
-            isDark={isDark}
-            onToggleTheme={() => setIsDark((prev) => !prev)}
+            onUpdateApiConfig={(patch) => setApiConfig((prev) => ({ ...prev, ...patch }))}
             onExportWorkspaceBackup={handleExportWorkspaceBackup}
             onImportWorkspaceBackup={handleImportWorkspaceBackup}
-            onReturnToStudio={() => setView('studio')}
           />
-        )}
-      </main>
+        </Dialog>
 
-      {/* Mobile Fixed Thumb-Zone Bottom Tab Bar */}
-      <nav
-        aria-label="Mobile navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-zinc-200 dark:border-zinc-800 bg-white/95 dark:bg-[#0C0E13]/95 backdrop-blur-md pb-safe"
-      >
-        <div className="grid grid-cols-4 h-14 items-center">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = view === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setView(item.id)}
-                className={`flex flex-col items-center justify-center min-h-[44px] gap-0.5 transition-colors cursor-pointer ${
-                  active
-                    ? 'text-blue-600 dark:text-blue-400'
-                    : 'text-zinc-500 dark:text-zinc-400'
-                }`}
-              >
-                <Icon className="w-5 h-5" />
-                <span className="text-[10px] font-medium tracking-tight">{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
-
-      {/* New Character Modal (Choose Creator Preset + Begin at Step 01) */}
+      {/* New Card Modal (Choose Creator Preset + Begin at Step 01) */}
       {newCharModalOpen && (
         <div
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-xs p-4"
           role="dialog"
           aria-modal="true"
-          aria-label="Start New Character"
+          aria-label="Start a new card"
         >
           <form
             onSubmit={handleCreateNewCharacter}
-            className="w-full max-w-lg rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#12141A] p-6 shadow-2xl space-y-5"
+            className="w-full max-w-lg rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#16161B] p-6 shadow-2xl space-y-5"
           >
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2 className="font-display text-xl font-semibold text-zinc-900 dark:text-zinc-100">
-                  Start a New Character
+                  Start a new card
                 </h2>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
                   Pick a creator preset layout to walk through one step at a time.
@@ -1030,7 +979,7 @@ export default function App() {
                   htmlFor="new-char-name"
                   className="block text-xs font-medium text-zinc-600 dark:text-zinc-400 mb-1.5"
                 >
-                  Character Name
+                  Name
                 </label>
                 <input
                   id="new-char-name"
@@ -1039,7 +988,7 @@ export default function App() {
                   value={newCharName}
                   onChange={(e) => setNewCharName(e.target.value)}
                   placeholder="e.g., Isolde Vance"
-                  className="w-full min-h-[44px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-3.5 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
+                  className="w-full min-h-[44px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-3.5 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
                 />
               </div>
 
@@ -1056,7 +1005,7 @@ export default function App() {
                   value={newCharTagline}
                   onChange={(e) => setNewCharTagline(e.target.value)}
                   placeholder="e.g., Retired cartographer guarding an unlisted archipelago"
-                  className="w-full min-h-[44px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-3.5 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
+                  className="w-full min-h-[44px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-3.5 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
                 />
               </div>
 
@@ -1065,8 +1014,15 @@ export default function App() {
                   Creator Preset Layout
                 </p>
                 <div className="max-h-72 overflow-y-auto space-y-2.5 pr-1">
-                  {allPresets.map((preset) => {
-                    const selected = newCharPresetId === preset.id;
+                  {[
+                    { label: 'Characters', presets: allPresets.filter((p) => p.cardKind !== 'world') },
+                    { label: 'Worlds', presets: allPresets.filter((p) => p.cardKind === 'world') },
+                  ].map((group) =>
+                    group.presets.length === 0 ? null : (
+                      <div key={group.label} className="space-y-2.5">
+                        <p className="text-[11px] font-medium text-[#9C988D]">{group.label}</p>
+                        {group.presets.map((preset) => {
+                          const selected = newCharPresetId === preset.id;
                     return (
                       <div
                         key={preset.id}
@@ -1083,7 +1039,7 @@ export default function App() {
                         className={`w-full rounded-xl border p-3.5 text-left transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500/50 ${
                           selected
                             ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-500/15'
-                            : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-[#0D0F14] hover:border-zinc-300 dark:hover:border-zinc-700'
+                            : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-[#101014] hover:border-zinc-300 dark:hover:border-zinc-700'
                         }`}
                       >
                         <div className="flex items-start gap-3">
@@ -1097,6 +1053,7 @@ export default function App() {
                               <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 truncate">
                                 {preset.name}
                               </span>
+                              {preset.cardKind === 'world' && <Chip>World</Chip>}
                               <span className="text-xs font-mono tabular-nums text-zinc-500 dark:text-zinc-400 shrink-0">
                                 {preset.fields.length} steps
                               </span>
@@ -1126,8 +1083,11 @@ export default function App() {
                           </div>
                         </div>
                       </div>
-                    );
-                  })}
+                          );
+                        })}
+                      </div>
+                    )
+                  )}
                 </div>
               </div>
 
@@ -1142,7 +1102,7 @@ export default function App() {
                     role="switch"
                     aria-checked={newCharIncludeExtra}
                     onClick={() => setNewCharIncludeExtra((prev) => !prev)}
-                    className="w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#0D0F14] px-3.5 py-3 text-left hover:border-blue-500/60 transition-colors cursor-pointer"
+                    className="w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#101014] px-3.5 py-3 text-left hover:border-blue-500/60 transition-colors cursor-pointer"
                   >
                     <div className="flex items-center justify-between gap-3">
                       <span className="text-xs font-medium text-zinc-900 dark:text-zinc-100">
@@ -1178,7 +1138,7 @@ export default function App() {
               </button>
               <button
                 type="submit"
-                className="min-h-[42px] rounded-xl bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700 transition-colors cursor-pointer"
+                className="min-h-[42px] rounded-xl bg-blue-600 px-5 py-2 text-sm font-medium text-[#1A1208] hover:bg-blue-700 transition-colors cursor-pointer"
               >
                 Begin Step 01
               </button>
@@ -1187,7 +1147,8 @@ export default function App() {
         </div>
       )}
 
-      <OfflineIndicator />
-    </div>
+        <OfflineIndicator />
+      </div>
+    </ShellProvider>
   );
 }

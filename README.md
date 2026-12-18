@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="public/pwa-192x192.png" alt="Dramatis logo" width="110">
+  <img src="brand/dramatis-logo.svg" alt="Dramatis logo" width="110">
 </p>
 
 <h1 align="center">Dramatis</h1>

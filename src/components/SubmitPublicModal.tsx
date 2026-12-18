@@ -184,7 +184,7 @@ export const SubmitPublicModal: React.FC<SubmitPublicModalProps> = ({
       aria-modal="true"
       aria-label="Publish Preset"
     >
-      <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#12141A] p-6 shadow-2xl space-y-5">
+      <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#16161B] p-6 shadow-2xl space-y-5">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 className="font-display text-xl font-semibold text-zinc-900 dark:text-zinc-100">
@@ -227,7 +227,7 @@ export const SubmitPublicModal: React.FC<SubmitPublicModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[42px] rounded-xl bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700 cursor-pointer"
+                className="min-h-[42px] rounded-xl bg-blue-600 px-5 py-2 text-sm font-medium text-[#1A1208] hover:bg-blue-700 cursor-pointer"
               >
                 Done
               </button>
@@ -264,7 +264,7 @@ export const SubmitPublicModal: React.FC<SubmitPublicModalProps> = ({
                 )}
               </div>
             ) : (
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#0D0F14] px-3.5 py-2.5">
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#101014] px-3.5 py-2.5">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <img
                     src={discordUser.avatarUrl}
@@ -302,7 +302,7 @@ export const SubmitPublicModal: React.FC<SubmitPublicModalProps> = ({
                 <p className="text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
                   Paste this one-time code temporarily anywhere in your creator profile bio (e.g., Wyvern, Chub, Carrd) or a bot&apos;s notes so the admin can confirm it&apos;s yours. You can remove it once approved.
                 </p>
-                <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#0D0F14] px-3 py-2">
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#101014] px-3 py-2">
                   <code className="font-mono text-sm font-semibold tracking-wider text-blue-700 dark:text-blue-300 select-all">
                     {verificationCode}
                   </code>
@@ -341,7 +341,7 @@ export const SubmitPublicModal: React.FC<SubmitPublicModalProps> = ({
                     value={authorName}
                     onChange={(e) => setAuthorName(e.target.value)}
                     placeholder="Your creator handle"
-                    className="w-full min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-3 py-1.5 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
+                    className="w-full min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-3 py-1.5 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
                   />
                 </div>
                 <div>
@@ -353,7 +353,7 @@ export const SubmitPublicModal: React.FC<SubmitPublicModalProps> = ({
                     value={authorPlatform}
                     onChange={(e) => setAuthorPlatform(e.target.value)}
                     placeholder="Wyvern"
-                    className="w-full min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-3 py-1.5 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
+                    className="w-full min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-3 py-1.5 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
                   />
                 </div>
                 <div className="sm:col-span-2">
@@ -365,7 +365,7 @@ export const SubmitPublicModal: React.FC<SubmitPublicModalProps> = ({
                     value={authorUrl}
                     onChange={(e) => setAuthorUrl(e.target.value)}
                     placeholder="https://app.wyvern.chat/profiles/..."
-                    className="w-full min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-3 py-1.5 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
+                    className="w-full min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-3 py-1.5 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
                   />
                 </div>
               </div>
@@ -401,7 +401,7 @@ export const SubmitPublicModal: React.FC<SubmitPublicModalProps> = ({
                 type="button"
                 disabled={!discordUser || submitting}
                 onClick={() => void handleConfirmSubmit()}
-                className="inline-flex items-center gap-2 min-h-[42px] rounded-xl bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-40 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-2 min-h-[42px] rounded-xl bg-blue-600 px-5 py-2 text-sm font-medium text-[#1A1208] hover:bg-blue-700 disabled:opacity-40 transition-colors cursor-pointer"
               >
                 {submitting ? (
                   <>

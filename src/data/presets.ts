@@ -1198,6 +1198,234 @@ export const BUILT_IN_PRESETS: CreatorPreset[] = [
       },
     ],
   },
+  {
+    id: 'preset-thatbio-miniworlds',
+    name: 'Miniworlds',
+    author: 'thatBio',
+    authorAvatar: '/assets/aistudio/image_7004a05f.png',
+    authorUrl: 'https://app.wyvern.chat/profiles/u1yASrRk7FMaaEZlKLZYzYMn36t2',
+    authorPlatform: 'Wyvern',
+    theme: 'Worlds',
+    cardKind: 'world',
+    description:
+      'Universal world card blueprint: a compact setting run by a narrator, with a named cast of people and places and an opening scene. People and places export as lorebook entries, so the card runs as a world in Wyvern, SillyTavern, Mezzanine and other apps that read Character Card V2.',
+    formatStyle: 'markdown',
+    isBuiltIn: true,
+    updatedAt: '2026-12-18T09:00:00Z',
+    fields: [
+      {
+        id: 'mw-premise',
+        key: 'premise',
+        label: 'World Premise',
+        stage: 'World',
+        fieldType: 'long_text',
+        cardMapping: 'description',
+        rawBlock: true,
+        promptHint:
+          'The core idea in a few sentences: who holds power, and what is unstable right now.',
+        aiSystemDirective:
+          'Write a few grounded, concrete sentences of world premise for the world "{{char}}": the core idea, who holds power, and what is unstable right now. No headings, no outer brackets.',
+        placeholder:
+          'Varanth is a single continent of quarrelling realms where roughly one person in three hundred can draft: take in light of a single color and push it out as luxin, a solid, workable substance…',
+        tokenTarget: 220,
+        required: true,
+      },
+      {
+        id: 'mw-regions',
+        key: 'regions',
+        label: 'Regions',
+        stage: 'World',
+        fieldType: 'long_text',
+        cardMapping: 'description',
+        promptHint:
+          '3–6 regions, realms or districts, one line each: name, look and feel, what they want.',
+        aiSystemDirective:
+          'Write 3-6 region lines for the world "{{char}}", one per line starting with "- ": name, look and feel, and what that region wants. Grounded and concrete, no headings, no outer brackets.',
+        placeholder:
+          '- Corvenne, the central river kingdom: wheat, castles, an old crown and a powerful Church.\n- The Salt Republics, the sunny southern coast: merchant cities run by trading houses.',
+        initialTemplate: '- \n- \n- ',
+        tokenTarget: 220,
+      },
+      {
+        id: 'mw-hub',
+        key: 'hub',
+        label: 'The Hub',
+        stage: 'World',
+        fieldType: 'long_text',
+        cardMapping: 'description',
+        promptHint:
+          'The place most stories start (a city, ship, school or station) and why everyone\'s interests meet there.',
+        aiSystemDirective:
+          'Write one short paragraph naming the hub of the world "{{char}}" (a city, ship, school or station) and why everyone\'s interests meet there. Grounded and concrete, no headings, no outer brackets.',
+        placeholder: 'Name the hub and why every road, rumor and bargain passes through it…',
+        tokenTarget: 120,
+      },
+      {
+        id: 'mw-tone',
+        key: 'tone',
+        label: 'Tone',
+        stage: 'World',
+        fieldType: 'long_text',
+        cardMapping: 'description',
+        promptHint:
+          'Genre, tone, and what daily life feels like; what should matter besides the big plot.',
+        aiSystemDirective:
+          'Write 2-3 sentences of genre and tone for the world "{{char}}" and what daily life feels like there, including what should matter besides the big plot. Grounded and concrete, no headings, no outer brackets.',
+        placeholder: 'Grounded low fantasy. Magic is useful, costly and mostly practical…',
+        tokenTarget: 90,
+      },
+      {
+        id: 'mw-rules',
+        key: 'rules',
+        label: 'World Rules & Lore',
+        stage: 'Rules',
+        fieldType: 'long_text',
+        cardMapping: 'personality',
+        rawBlock: true,
+        promptHint:
+          'How the world\'s magic, technology or laws work, what they cost and where they stop; the narrator treats this as canon.',
+        aiSystemDirective:
+          'Write the world rules and lore for "{{char}}": how its magic, technology or laws work, what they cost and where they stop. Grounded, concrete and internally consistent, no headings, no outer brackets.',
+        placeholder: 'Explain the world\'s magic, technology or laws, their costs and their limits…',
+        tokenTarget: 400,
+        required: true,
+      },
+      {
+        id: 'mw-factions',
+        key: 'factions',
+        label: 'Factions',
+        stage: 'Rules',
+        fieldType: 'long_text',
+        cardMapping: 'personality',
+        promptHint: 'The groups that push the story, what each wants and how it gets it.',
+        aiSystemDirective:
+          'Write the factions of the world "{{char}}": the groups that push the story, what each wants and how it gets it. Grounded and concrete, no headings, no outer brackets.',
+        placeholder: 'List the powers that push the story and what each of them wants…',
+        tokenTarget: 200,
+      },
+      {
+        id: 'mw-people',
+        key: 'people',
+        label: 'People',
+        stage: 'Cast',
+        fieldType: 'npcs',
+        cardMapping: 'npcs',
+        promptHint:
+          'The named characters the narrator plays (a mentor, a rival, a fixer, someone dangerous): role, age, look and what they want.',
+        aiSystemDirective:
+          'Suggest named people for the world "{{char}}" (a mentor, a rival, a fixer, someone dangerous): role, age, look and what they want.',
+        placeholder: '',
+        tokenTarget: 600,
+        required: true,
+      },
+      {
+        id: 'mw-places',
+        key: 'places',
+        label: 'Places',
+        stage: 'Cast',
+        fieldType: 'locations',
+        cardMapping: 'locations',
+        promptHint:
+          'Where scenes happen (the hub, a market, a tavern, somewhere far away), one or two sentences each plus how it looks.',
+        aiSystemDirective:
+          'Suggest places for the world "{{char}}" where scenes happen (the hub, a market, a tavern, somewhere far away), one or two sentences each plus how it looks.',
+        placeholder: '',
+        tokenTarget: 400,
+        required: true,
+      },
+      {
+        id: 'mw-scenario',
+        key: 'scenario',
+        label: 'Player Role & Start',
+        stage: 'Story',
+        fieldType: 'long_text',
+        cardMapping: 'scenario',
+        promptHint:
+          'Who {{user}} can be, and where and when the story begins; leave room for any persona.',
+        aiSystemDirective:
+          'Write who {{user}} can be in the world "{{char}}" and where and when the story begins, leaving room for any persona. Grounded and concrete, no headings, no outer brackets.',
+        placeholder: 'Who {{user}} can be, and where and when the story begins…',
+        tokenTarget: 140,
+        required: true,
+      },
+      {
+        id: 'mw-first-mes',
+        key: 'first_mes',
+        label: 'Opening Scene',
+        stage: 'Story',
+        fieldType: 'long_text',
+        cardMapping: 'first_mes',
+        promptHint:
+          'Start with the time line, then put {{user}} somewhere specific with one named person speaking; never act for {{user}}.',
+        aiSystemDirective:
+          'Write an opening scene for the world "{{char}}": start with the time line, then put {{user}} somewhere specific with one named person speaking. Never act or speak for {{user}}. No headings, no outer brackets.',
+        placeholder: 'Monday - Day 1 - 12 p.m.\n\nSet the scene and let one named person speak…',
+        initialTemplate: 'Monday - Day 1 - 12 p.m.\n\n',
+        tokenTarget: 380,
+        required: true,
+      },
+      {
+        id: 'mw-alt',
+        key: 'alt_openings',
+        label: 'Other Openings',
+        stage: 'Story',
+        fieldType: 'long_text',
+        cardMapping: 'alternate_greetings',
+        promptHint: 'Optional openings in other places, separated by a line containing only ---.',
+        aiSystemDirective:
+          'Write optional alternative opening scenes for the world "{{char}}" set in other places, separated by a line containing only ---. Never act or speak for {{user}}. No headings, no outer brackets.',
+        placeholder: 'Another opening in another place…\n---\nAnd another…',
+        tokenTarget: 600,
+      },
+      {
+        id: 'mw-system',
+        key: 'narrator_rules',
+        label: 'Narrator Rules',
+        stage: 'Narrator',
+        fieldType: 'long_text',
+        cardMapping: 'system_prompt',
+        fillInTheBlanks: true,
+        promptHint:
+          'The narrator prompt every reply is built on. Adjust the message length and what the narrator may invent to taste.',
+        aiSystemDirective:
+          'Keep the narrator rules for the world "{{char}}" as the given template, adjusting only the bracketed choices.',
+        placeholder: '',
+        initialTemplate:
+          'You are the Game Master and narrator for the interactive world "{{char}}". Describe the environment vividly, portray NPCs consistently, and react naturally to {{user}}\'s choices. Never speak or act for {{user}}. Message length between 250-450 words. Inventing new NPCs and places is permitted and encouraged.',
+        tokenTarget: 90,
+      },
+      {
+        id: 'mw-post',
+        key: 'time_format',
+        label: 'Time & Format Rules',
+        stage: 'Narrator',
+        fieldType: 'long_text',
+        cardMapping: 'post_history_instructions',
+        fillInTheBlanks: true,
+        promptHint:
+          'Read last, right before every reply: the clock rule and any format rules. Adjust the time format to match your opening scene.',
+        aiSystemDirective:
+          'Keep the time and format rules for the world "{{char}}" as the given template, adjusting only the bracketed choices.',
+        placeholder: '',
+        initialTemplate:
+          'Time tracking: the very first thing in every message must be the current in-story day and time on its own line, in the format "Monday - Day 1 - 12 p.m.". Advance the clock realistically from the opening scene: a conversation takes minutes, a journey takes days. Never reset it or skip backwards.',
+        tokenTarget: 120,
+      },
+      {
+        id: 'mw-tags',
+        key: 'tags',
+        label: 'Tags',
+        stage: 'Publish',
+        fieldType: 'short_text',
+        cardMapping: 'tags',
+        promptHint: 'Comma-separated tags for storefronts and libraries.',
+        aiSystemDirective:
+          'Write 4-6 comma-separated tags for the world "{{char}}" (genre, tone, narrator, multiple-characters). No headings, no outer brackets.',
+        placeholder: 'Fantasy, Adventure, narrator, multiple-characters',
+        tokenTarget: 40,
+      },
+    ],
+  },
 ];
 
 export function resolveFieldTemplate(field: PresetField, charName?: string): string {

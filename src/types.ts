@@ -1,4 +1,6 @@
-export type FieldType = 'short_text' | 'long_text' | 'traits' | 'dialogue' | 'list';
+export type FieldType = 'short_text' | 'long_text' | 'traits' | 'dialogue' | 'list' | 'npcs' | 'locations';
+
+export type CardKind = 'character' | 'world';
 
 export type CardSlot =
   | 'name'
@@ -13,6 +15,8 @@ export type CardSlot =
   | 'post_history_instructions'
   | 'alternate_greetings'
   | 'tags'
+  | 'npcs'
+  | 'locations'
   | 'custom';
 
 export type OutputFormat = 'bracketed' | 'markdown' | 'plist' | 'wpp' | 'plain';
@@ -68,6 +72,8 @@ export interface CreatorPreset {
   theme: string;
   description: string;
   formatStyle: OutputFormat;
+  /** 'world' presets build world cards (people + places rosters); absent = character preset. */
+  cardKind?: CardKind;
   isBuiltIn?: boolean;
   isCommunity?: boolean;
   communityStatus?: CommunityStatus;
@@ -93,6 +99,22 @@ export type StandardCardOverrideKey =
   | 'post_history_instructions'
   | 'tags';
 
+export interface DraftNpc {
+  id: string;
+  name: string;
+  short_description: string;
+  visual_tags: string;
+  keywords?: string[];
+}
+
+export interface DraftLocation {
+  id: string;
+  name: string;
+  description: string;
+  visual_tags?: string;
+  keywords?: string[];
+}
+
 export interface CharacterDraft {
   id: string;
   name: string;
@@ -105,6 +127,10 @@ export interface CharacterDraft {
   includeExtraStandardFields?: boolean;
   /** Injection depth for extensions.depth_prompt (Character Note), defaults to 4 */
   depthPromptDepth?: number;
+  /** World cards: the people of the world (edited by 'npcs' roster steps). */
+  npcs?: DraftNpc[];
+  /** World cards: the places of the world (edited by 'locations' roster steps). */
+  locations?: DraftLocation[];
   completedFieldIds: string[];
   activeStepIndex: number;
   createdAt: string;
@@ -122,8 +148,6 @@ export interface ApiConfig {
   globalStylePrompt: string;
 }
 
-export type WorkspaceMode = 'manual' | 'ai';
-
-export type AppView = 'studio' | 'presets' | 'characters' | 'api';
+export type AppView = 'studio' | 'presets' | 'characters';
 
 export type AiAssistAction = 'draft' | 'refine' | 'brainstorm' | 'compress';

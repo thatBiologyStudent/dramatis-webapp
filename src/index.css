@@ -1,11 +1,59 @@
 @import "tailwindcss";
+@source not "../dist";
+@source not "../dev-dist";
+/* notes/logs mention class names in prose — keep them out of class detection */
+@source not "../.claudestral";
 @custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-bg: #0B0B0D;
+  --color-panel: #111115;
+  --color-panel2: #16161B;
+  --color-line: #23232B;
+  --color-muted: #9C988D;
+  --color-accent: #D99B3E;
+  --color-accent2: #E5AB52;
+
+  --color-obsidian-950: #0B0B0D; --color-obsidian-900: #111115; --color-obsidian-850: #16161B;
+  --color-obsidian-800: #1C1C22; --color-obsidian-700: #26262E; --color-obsidian-600: #363642;
+  --color-ink-100: #ECEAE4; --color-ink-200: #CFCBC0; --color-ink-300: #9C988D; --color-ink-400: #706D64;
+  --color-crimson: #C83E4D; --color-crimson-hover: #DC4F5F;
+
+  --color-zinc-50: #F4F2EC; --color-zinc-100: #ECEAE4; --color-zinc-200: #DDD9CF; --color-zinc-300: #CFCBC0;
+  --color-zinc-400: #9C988D; --color-zinc-500: #706D64; --color-zinc-600: #55524B; --color-zinc-700: #2E2E37;
+  --color-zinc-800: #202028; --color-zinc-900: #16161B; --color-zinc-950: #0B0B0D;
+
+  --color-violet-50: #FDF6EA; --color-violet-100: #FBEBD0; --color-violet-200: #F3D6A6; --color-violet-300: #EBC07D;
+  --color-violet-400: #E5AB52; --color-violet-500: #D99B3E; --color-violet-600: #B97F2C; --color-violet-700: #8F6122;
+  --color-violet-800: #5E4019; --color-violet-900: #3A2812; --color-violet-950: #22180B;
+
+  /* blue + indigo remapped to the same amber scale as violet, so every existing blue accent becomes amber */
+  --color-blue-50: #FDF6EA; --color-blue-100: #FBEBD0; --color-blue-200: #F3D6A6; --color-blue-300: #EBC07D;
+  --color-blue-400: #E5AB52; --color-blue-500: #D99B3E; --color-blue-600: #B97F2C; --color-blue-700: #8F6122;
+  --color-blue-800: #5E4019; --color-blue-900: #3A2812; --color-blue-950: #22180B;
+
+  --color-indigo-50: #FDF6EA; --color-indigo-100: #FBEBD0; --color-indigo-200: #F3D6A6; --color-indigo-300: #EBC07D;
+  --color-indigo-400: #E5AB52; --color-indigo-500: #D99B3E; --color-indigo-600: #B97F2C; --color-indigo-700: #8F6122;
+  --color-indigo-800: #5E4019; --color-indigo-900: #3A2812; --color-indigo-950: #22180B;
+
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+body {
+  background: var(--color-bg);
+  color: #ECEAE4;
+  font-family: var(--font-sans);
+  letter-spacing: 0.008em;
+  -webkit-font-smoothing: antialiased;
+}
 
 @layer base {
   :root {
-    --font-display: 'Bricolage Grotesque', system-ui, -apple-system, sans-serif;
-    --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    --font-display: "Fraunces", Georgia, serif;
+    --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
   }
 
   html {
@@ -13,12 +61,82 @@
     -webkit-tap-highlight-color: transparent;
   }
 
-  h1, h2, h3, .font-display {
+  /* Fraunces only for h1 and explicit .font-display (Mezzanine); h2/h3 inherit the sans font. */
+  h1, .font-display {
     font-family: var(--font-display);
   }
 
   code, pre, .font-mono {
     font-family: var(--font-mono);
+  }
+
+  /* Global scrollbar styling lives in @layer base so utilities can override it —
+     unlayered CSS would beat Tailwind's utilities layer in the cascade. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #2B2B35 transparent;
+  }
+  *::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: #2B2B35;
+    border-radius: 3px;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background: #3E3E4C;
+  }
+}
+
+/* Hide an element's scrollbar completely (utility layer, so it beats the base-layer rules above).
+   Note: once scrollbar-width is set, Chrome ignores ::-webkit-scrollbar rules, so set both. */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* controls that appear on hover stay visible on touch screens, which can't hover */
+@media (hover: none) {
+  .touch-show {
+    opacity: 1 !important;
+  }
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm transition disabled:cursor-not-allowed disabled:opacity-40;
+    border-color: #2A2A34;
+    background: #17171D;
+    color: #CFCBC0;
+  }
+  .btn:hover {
+    background: #202028;
+    border-color: #363642;
+    color: #ECEAE4;
+  }
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-sm transition disabled:opacity-40;
+    color: #CFCBC0;
+  }
+  .btn-ghost:hover {
+    background: #202028;
+    color: #ECEAE4;
+  }
+  /* Mezzanine: lucide icons inside buttons are amber. :where() keeps the specificity at
+     element level so an icon's own colour class (utilities layer) still wins. */
+  :where(.btn:not(.text-red-400):not(.text-crimson), .btn-ghost:not(.text-red-400):not(.text-crimson)) > svg {
+    color: var(--color-accent);
+  }
+  .card {
+    @apply rounded-xl border;
+    border-color: var(--color-line);
+    background: var(--color-panel);
   }
 }
 

@@ -6,17 +6,10 @@ import {
   ChevronDown,
   Copy,
   Download,
-  Eye,
   FileCode2,
-  Moon,
   Plus,
   RotateCcw,
-  Send,
-  SlidersHorizontal,
-  Square,
-  Sun,
   Trash2,
-  Wand2,
   X,
 } from 'lucide-react';
 import {
@@ -24,10 +17,11 @@ import {
   ApiConfig,
   CharacterDraft,
   CreatorPreset,
+  DraftLocation,
+  DraftNpc,
   OutputFormat,
   PresetField,
   StandardCardOverrideKey,
-  WorkspaceMode,
 } from '../types';
 import {
   compileCharacterCardV2,
@@ -36,31 +30,39 @@ import {
   getCharacterTotalTokens,
   getEffectivePresetFields,
   getMissingStandardFields,
+  isFieldFilled,
   isFieldUntouchedTemplate,
+  isRosterField,
   resolveStandardCardFields,
+  rosterEntries,
+  rosterTokens,
 } from '../utils/tokens';
 import { resolveFieldTemplate } from '../data/presets';
-import { requestFieldAssistance } from '../utils/openaiClient';
+import { requestFieldAssistance, requestRosterSuggestions } from '../utils/openaiClient';
 import { AvatarFrame } from './AvatarFrame';
 import { ImageCropDialog } from './ImageCropDialog';
 import { buildPortraitPrompt, openAlembicPortrait } from '../utils/alembic';
 import { downloadCharacterPng } from '../utils/pngCard';
 import { withBase } from '../utils/base';
-import { CreatorPageLink } from './CreatorPageLink';
-import { PWAInstallButton } from './PWAInstallButton';
+import { Chip, Segmented } from '../ui';
+import { safeGet, safeSet } from '../lib/storage';
+import { useIsMobile } from '../hooks/useIsMobile';
+import { StudioHeader } from '../studio/StudioHeader';
+import { StepRail } from '../studio/StepRail';
+import { CoWriterPanel } from '../studio/CoWriterPanel';
+import { CardTab } from '../studio/CardTab';
+import { PortraitTab } from '../studio/PortraitTab';
+import { StudioInspector } from '../studio/StudioInspector';
+import { RosterEditor, newRosterId } from '../studio/RosterEditor';
+import type { StudioInspectorTab, StudioPhonePane } from '../studio/types';
 
 interface StepBuilderProps {
   character: CharacterDraft;
   preset: CreatorPreset;
   allPresets: CreatorPreset[];
-  mode: WorkspaceMode;
-  onChangeMode: (mode: WorkspaceMode) => void;
   apiConfig: ApiConfig;
-  isDark: boolean;
-  onToggleTheme: () => void;
   onUpdateCharacter: (updater: (prev: CharacterDraft) => CharacterDraft) => void;
   onOpenApiSetup: () => void;
-  onOpenCharacters: () => void;
   onSwitchPreset: (presetId: string) => void;
 }
 
@@ -99,14 +101,9 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
   character,
   preset,
   allPresets,
-  mode,
-  onChangeMode,
   apiConfig,
-  isDark,
-  onToggleTheme,
   onUpdateCharacter,
   onOpenApiSetup,
-  onOpenCharacters,
   onSwitchPreset,
 }) => {
   const includeExtraStandard = Boolean(character.includeExtraStandardFields);
@@ -155,6 +152,19 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [expandedStandardSlot, setExpandedStandardSlot] = useState<StandardCardOverrideKey | null>(null);
 
+  // Round-3 shell state (desktop inspector + phone panes)
+  const isMobile = useIsMobile();
+  const [inspectorTab, setInspectorTab] = useState<StudioInspectorTab>('cowriter');
+  const [inspectorCollapsed, setInspectorCollapsed] = useState(() => safeGet('inspectorCollapsed') === '1');
+  const [phonePane, setPhonePane] = useState<StudioPhonePane>('steps');
+
+  const toggleInspector = () => {
+    setInspectorCollapsed((c) => {
+      safeSet('inspectorCollapsed', c ? '0' : '1');
+      return !c;
+    });
+  };
+
   // Field-type helper states
   const [traitDraft, setTraitDraft] = useState('');
   const [listItemDraft, setListItemDraft] = useState('');
@@ -167,6 +177,10 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
   const [aiOutput, setAiOutput] = useState('');
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
+  // Roster suggestion state (People / Places steps)
+  const [rosterSuggestLoading, setRosterSuggestLoading] = useState(false);
+  const [rosterSuggestError, setRosterSuggestError] = useState<string | null>(null);
+  const [rosterSuggestNote, setRosterSuggestNote] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -177,15 +191,16 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
     setAiOutput('');
     setAiError(null);
     setAiDirection('');
+    setRosterSuggestLoading(false);
+    setRosterSuggestError(null);
+    setRosterSuggestNote(null);
   }, [character.id, clampedIndex]);
 
   const totalTokens = useMemo(() => getCharacterTotalTokens(character, preset), [character, preset]);
   const completedCount = useMemo(
     () =>
       activeFields.filter(
-        (f) =>
-          character.completedFieldIds.includes(f.id) ||
-          !isFieldUntouchedTemplate(character.values[f.id], f, character.name)
+        (f) => character.completedFieldIds.includes(f.id) || isFieldFilled(character, f)
       ).length,
     [character, activeFields]
   );
@@ -199,10 +214,17 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
       : resolvedCurrentTemplate
     : '';
   const isCurrentUntouched = currentField
-    ? isFieldUntouchedTemplate(currentValue, currentField, character.name)
+    ? isRosterField(currentField)
+      ? !isFieldFilled(character, currentField)
+      : isFieldUntouchedTemplate(currentValue, currentField, character.name)
     : true;
-  const currentTokens =
-    currentField?.fillInTheBlanks || !isCurrentUntouched ? estimateTokens(currentValue) : 0;
+  const currentTokens = currentField
+    ? isRosterField(currentField)
+      ? rosterTokens(character, currentField)
+      : currentField.fillInTheBlanks || !isCurrentUntouched
+        ? estimateTokens(currentValue)
+        : 0
+    : 0;
   const remainingBlanks = useMemo(() => {
     if (!currentField?.fillInTheBlanks) return [];
     const matches = currentValue.match(/\[[^\]\n]{2,56}\]/g) || [];
@@ -269,8 +291,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
   const handleSaveAndNext = () => {
     if (currentField) {
       onUpdateCharacter((prev) => {
-        const val = prev.values[currentField.id];
-        const hasRealContent = !isFieldUntouchedTemplate(val, currentField, prev.name);
+        const hasRealContent = isFieldFilled(prev, currentField);
         const alreadyMarked = prev.completedFieldIds.includes(currentField.id);
         return {
           ...prev,
@@ -327,7 +348,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
   const handleAiAssist = async (action: AiAssistAction) => {
     if (!currentField) return;
     if (!apiConfig.baseUrl.trim() || !apiConfig.selectedModel.trim()) {
-      setAiError('Connect an OpenAI-compatible API and select a model in API Setup first.');
+      setAiError('Connect an OpenAI-compatible API and select a model in Settings first.');
       return;
     }
 
@@ -350,7 +371,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
         onChunk: (partial) => setAiOutput(partial),
         onTruncated: (limit) =>
           setAiError(
-            `The suggestion was cut off at the output limit (${limit} tokens). Raise "Max Output Tokens per Step" in API Setup, or use a model that doesn't think out loud, then try again.`
+            `The suggestion was cut off at the output limit (${limit} tokens). Raise "Max Output Tokens per Step" in Settings, or use a model that doesn't think out loud, then try again.`
           ),
         signal: controller.signal,
       });
@@ -361,6 +382,75 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
       }
     } finally {
       setAiLoading(false);
+    }
+  };
+
+  /** Ask the AI for 3 new roster entries (People / Places steps); appends them to the roster. */
+  const handleSuggestRoster = async () => {
+    if (!currentField || !isRosterField(currentField)) return;
+    if (!apiConfig.baseUrl.trim() || !apiConfig.selectedModel.trim()) {
+      setRosterSuggestError('Connect an OpenAI-compatible API and select a model in Settings first.');
+      return;
+    }
+    const kind = currentField.fieldType === 'npcs' ? 'npcs' : 'locations';
+    const isPeople = kind === 'npcs';
+
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    setRosterSuggestLoading(true);
+    setRosterSuggestError(null);
+    setRosterSuggestNote(null);
+
+    try {
+      const suggestions = await requestRosterSuggestions({
+        config: apiConfig,
+        preset,
+        character,
+        kind,
+        signal: controller.signal,
+      });
+      const existingNames = new Set(
+        (isPeople ? character.npcs ?? [] : character.locations ?? []).map((e) =>
+          e.name.trim().toLowerCase()
+        )
+      );
+      const fresh = suggestions.filter((s) => !existingNames.has(s.name.toLowerCase()));
+      if (fresh.length === 0) {
+        setRosterSuggestNote('No new suggestions — the model repeated existing names. Try again.');
+        return;
+      }
+      onUpdateCharacter((prev) => {
+        const stamp = { updatedAt: new Date().toISOString() };
+        if (isPeople) {
+          const add: DraftNpc[] = fresh.map((s) => ({
+            id: newRosterId(),
+            name: s.name,
+            short_description: s.description,
+            visual_tags: s.visual_tags,
+            keywords: s.keywords,
+          }));
+          return { ...prev, ...stamp, npcs: [...(prev.npcs ?? []), ...add] };
+        }
+        const add: DraftLocation[] = fresh.map((s) => ({
+          id: newRosterId(),
+          name: s.name,
+          description: s.description,
+          visual_tags: s.visual_tags,
+          keywords: s.keywords,
+        }));
+        return { ...prev, ...stamp, locations: [...(prev.locations ?? []), ...add] };
+      });
+      setRosterSuggestNote(
+        `Added ${fresh.length} ${isPeople ? (fresh.length === 1 ? 'person' : 'people') : fresh.length === 1 ? 'place' : 'places'}. Review and edit them in the step.`
+      );
+    } catch (err) {
+      if ((err as Error).name !== 'AbortError') {
+        setRosterSuggestError(err instanceof Error ? err.message : 'Failed to reach the AI endpoint.');
+      }
+    } finally {
+      setRosterSuggestLoading(false);
     }
   };
 
@@ -458,164 +548,14 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/(^-|-$)/g, '');
 
-  return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-24 md:pb-12">
-      {/* Workspace Utility Strip (below the 3-zone top bar) */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-6 border-b border-zinc-200 dark:border-zinc-800/90">
-        <div className="flex items-center gap-4 min-w-0">
-          <div className="flex flex-col items-center gap-1.5 shrink-0">
-            <AvatarFrame
-              src={character.avatarUrl}
-              name={character.name}
-              size="md"
-              editable
-              cropAspects={['original', '2:3', '3:4', '1:1']}
-              maxOutput={1024}
-              onChangeAvatar={(dataUrl) =>
-                onUpdateCharacter((prev) => ({
-                  ...prev,
-                  avatarUrl: dataUrl,
-                  updatedAt: new Date().toISOString(),
-                }))
-              }
-            />
-            <button
-              type="button"
-              onClick={generateWithAlembic}
-              title={alembicError || 'Open Alembic Generative Studio with a portrait request for this character'}
-              className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium whitespace-nowrap cursor-pointer ${
-                alembicError
-                  ? 'text-red-600 dark:text-red-400'
-                  : 'text-violet-600 dark:text-violet-300 hover:bg-violet-50 dark:hover:bg-violet-500/10'
-              }`}
-            >
-              <Wand2 className="w-3 h-3" />
-              <span>{alembicError ? 'Pop-up blocked' : 'Generate with Alembic'}</span>
-            </button>
-            {alembicHint && (
-              <p className="max-w-[9.5rem] text-center text-[10px] leading-snug text-amber-600 dark:text-amber-400">
-                Alembic didn&apos;t answer. It may have been updating: close its window and click again.
-              </p>
-            )}
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <input
-                type="text"
-                value={character.name}
-                onChange={(e) =>
-                  onUpdateCharacter((prev) => ({
-                    ...prev,
-                    name: e.target.value,
-                    updatedAt: new Date().toISOString(),
-                  }))
-                }
-                placeholder="Character Name"
-                aria-label="Character name"
-                className="font-display text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100 bg-transparent border-none p-0 focus:outline-none focus:ring-0 w-full sm:w-auto max-w-md"
-              />
-            </div>
-            <input
-              type="text"
-              value={character.tagline}
-              onChange={(e) =>
-                onUpdateCharacter((prev) => ({
-                  ...prev,
-                  tagline: e.target.value,
-                  updatedAt: new Date().toISOString(),
-                }))
-              }
-              placeholder="Add a short one-line role or premise..."
-              aria-label="Character tagline"
-              className="mt-0.5 w-full text-sm text-zinc-500 dark:text-zinc-400 bg-transparent border-none p-0 focus:outline-none focus:ring-0"
-            />
-            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
-              <span>
-                Preset: {preset.name} by {preset.author}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span className="text-blue-600 dark:text-blue-400 font-medium">
-                {preset.theme || 'General RP'}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span className="tabular-nums">
-                {completedCount}/{totalSteps} steps
-              </span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">~{totalTokens} tokens</span>
-              <span aria-hidden="true">·</span>
-              <button
-                type="button"
-                onClick={onOpenCharacters}
-                className="text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-              >
-                Switch character
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Workspace Controls: Mode Segmented Switch + Preview + Theme + Install */}
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <div
-            className="inline-flex items-center p-1 rounded-xl bg-zinc-100 dark:bg-[#14171F] border border-zinc-200 dark:border-zinc-800"
-            role="group"
-            aria-label="Creation mode"
-          >
-            <button
-              type="button"
-              onClick={() => onChangeMode('manual')}
-              className={`min-h-[36px] px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                mode === 'manual'
-                  ? 'bg-white dark:bg-[#222735] text-zinc-900 dark:text-zinc-50 shadow-xs'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
-              }`}
-            >
-              Manual Mode
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeMode('ai')}
-              className={`inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                mode === 'ai'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
-              }`}
-            >
-              <Wand2 className="w-3.5 h-3.5 shrink-0" />
-              <span>AI Co-Writer</span>
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setPreviewOpen(true)}
-            className="inline-flex items-center gap-1.5 min-h-[40px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#14171F] px-3.5 py-2 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:border-zinc-300 dark:hover:border-zinc-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Eye className="w-3.5 h-3.5 shrink-0" />
-            <span>Preview Card</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-            title={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-            className="inline-flex items-center justify-center min-h-[40px] min-w-[40px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#14171F] text-zinc-700 dark:text-zinc-300 hover:text-zinc-950 dark:hover:text-white transition-colors shrink-0 cursor-pointer"
-          >
-            {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-          </button>
-
-          <PWAInstallButton variant="compact" />
-        </div>
-      </div>
-
+  const mobileStepSelector = (
+    <>
       {/* Mobile Step Selector Bar */}
       <div className="lg:hidden mt-4">
         <button
           type="button"
           onClick={() => setMobileStepsOpen((prev) => !prev)}
-          className="w-full min-h-[48px] flex items-center justify-between gap-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#12141A] px-4 py-2.5 text-left cursor-pointer"
+          className="w-full min-h-[48px] flex items-center justify-between gap-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#16161B] px-4 py-2.5 text-left cursor-pointer"
         >
           <div className="min-w-0">
             <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
@@ -635,10 +575,10 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
         </button>
 
         {mobileStepsOpen && (
-          <div className="mt-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#12141A] p-2 space-y-1">
+          <div className="mt-2 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#16161B] p-2 space-y-1">
             {activeFields.map((field, idx) => {
               const rawVal = character.values[field.id] || '';
-              const filled = !isFieldUntouchedTemplate(rawVal, field, character.name);
+              const filled = isFieldFilled(character, field);
               const active = clampedIndex === idx;
               return (
                 <button
@@ -647,7 +587,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                   onClick={() => setActiveStep(idx)}
                   className={`w-full min-h-[44px] flex items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors cursor-pointer ${
                     active
-                      ? 'bg-blue-600 text-white font-medium'
+                      ? 'bg-blue-600 text-[#1A1208] font-medium'
                       : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800/60'
                   }`}
                 >
@@ -656,7 +596,9 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                     {field.isStandardExtra ? ' (Extra)' : ''}
                   </span>
                   <span className="text-xs font-mono tabular-nums opacity-80 shrink-0">
-                    {filled ? `${estimateTokens(rawVal)}t` : '—'}
+                    {filled
+                      ? `${isRosterField(field) ? rosterTokens(character, field) : estimateTokens(rawVal)}t`
+                      : '—'}
                   </span>
                 </button>
               );
@@ -699,7 +641,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
               onClick={() => setActiveStep(totalSteps)}
               className={`w-full min-h-[44px] flex items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors cursor-pointer ${
                 isReviewStep
-                  ? 'bg-blue-600 text-white font-medium'
+                  ? 'bg-blue-600 text-[#1A1208] font-medium'
                   : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800/60'
               }`}
             >
@@ -709,213 +651,30 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
           </div>
         )}
       </div>
+    </>
+  );
 
-      {/* Main 2-Column Studio Grid */}
-      <div className="mt-6 grid grid-cols-1 lg:grid-cols-[276px_minmax(0,1fr)] gap-8 items-start">
-        {/* Left Step-by-Step Progress Rail (Desktop) */}
-        <aside className="hidden lg:block sticky top-20 space-y-5">
-          <div>
-            <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400 mb-2">
-              <span className="font-medium text-zinc-700 dark:text-zinc-300">Step Sequence</span>
-              <span className="font-mono tabular-nums">
-                {completedCount}/{totalSteps}
-              </span>
-            </div>
-            <div className="h-1.5 w-full rounded-full bg-zinc-200 dark:bg-zinc-800 overflow-hidden">
-              <div
-                className="h-full bg-blue-600 dark:bg-blue-500 transition-all duration-200"
-                style={{ width: `${totalSteps > 0 ? Math.round((completedCount / totalSteps) * 100) : 0}%` }}
-              />
-            </div>
-          </div>
-
-          <nav aria-label="Character creation steps" className="space-y-1">
-            {activeFields.map((field, idx) => {
-              const value = character.values[field.id] || '';
-              const hasContent = !isFieldUntouchedTemplate(value, field, character.name);
-              const fieldTokens = hasContent ? estimateTokens(value) : 0;
-              const isDone = character.completedFieldIds.includes(field.id) || hasContent;
-              const isActive = clampedIndex === idx;
-              const isFirstExtra = field.isStandardExtra && idx === preset.fields.length;
-
-              return (
-                <React.Fragment key={field.id}>
-                  {isFirstExtra && (
-                    <div className="pt-2.5 pb-1 px-2 text-[11px] font-medium text-zinc-500 dark:text-zinc-400 border-t border-zinc-200/80 dark:border-zinc-800/80 mt-2">
-                      Extra Standard Structures
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setActiveStep(idx)}
-                    className={`w-full group flex items-start justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left transition-colors cursor-pointer ${
-                      isActive
-                        ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950'
-                        : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#14171F]'
-                    }`}
-                  >
-                    <div className="flex items-start gap-2.5 min-w-0">
-                      <span
-                        className={`mt-0.5 flex items-center justify-center w-5 h-5 rounded-md text-[11px] font-mono tabular-nums shrink-0 ${
-                          isActive
-                            ? 'bg-blue-600 text-white'
-                            : isDone
-                            ? 'bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300'
-                            : 'bg-zinc-200/80 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400'
-                        }`}
-                      >
-                        {isDone && !isActive ? (
-                          <Check className="w-3 h-3" />
-                        ) : (
-                          String(idx + 1).padStart(2, '0')
-                        )}
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium leading-snug truncate">{field.label}</p>
-                        <p
-                          className={`text-xs mt-0.5 truncate ${
-                            isActive
-                              ? 'text-zinc-300 dark:text-zinc-600'
-                              : 'text-zinc-500 dark:text-zinc-400'
-                          }`}
-                        >
-                          {field.isStandardExtra ? `${field.stage} · Extra` : field.stage}
-                        </p>
-                      </div>
-                    </div>
-                    <span
-                      className={`text-xs font-mono tabular-nums pt-0.5 shrink-0 ${
-                        isActive
-                          ? 'text-zinc-300 dark:text-zinc-600'
-                          : 'text-zinc-400 dark:text-zinc-500'
-                      }`}
-                    >
-                      {fieldTokens > 0 ? `${fieldTokens}t` : '—'}
-                    </span>
-                  </button>
-                </React.Fragment>
-              );
-            })}
-
-            {/* Toggle for Missing Standard Structures not in the active Creator Preset */}
-            {missingStandardFields.length > 0 && (
-              <div className="pt-2.5 mt-2 border-t border-zinc-200 dark:border-zinc-800/80">
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={includeExtraStandard}
-                  onClick={handleToggleExtraStandardFields}
-                  className="w-full rounded-xl border border-zinc-200/90 dark:border-zinc-800 bg-white/80 dark:bg-[#12141A] px-3.5 py-3 text-left hover:border-blue-500/60 transition-colors cursor-pointer"
-                >
-                  <div className="flex items-center justify-between gap-2.5">
-                    <span className="text-xs font-medium text-zinc-900 dark:text-zinc-100">
-                      Extra standard fields
-                    </span>
-                    <span
-                      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-                        includeExtraStandard ? 'bg-blue-600' : 'bg-zinc-300 dark:bg-zinc-700'
-                      }`}
-                    >
-                      <span
-                        className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
-                          includeExtraStandard ? 'translate-x-4.5' : 'translate-x-1'
-                        }`}
-                      />
-                    </span>
-                  </div>
-                  <p className="mt-1.5 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
-                    {includeExtraStandard
-                      ? `Showing ${missingStandardFields.length} extra card fields not in this preset.`
-                      : `Add ${missingStandardFields.slice(0, 3).map((f) => f.label).join(', ')}${
-                          missingStandardFields.length > 3
-                            ? ` +${missingStandardFields.length - 3} more`
-                            : ''
-                        }.`}
-                  </p>
-                </button>
-              </div>
-            )}
-
-            <div className="pt-2 mt-2 border-t border-zinc-200 dark:border-zinc-800/80">
-              <button
-                type="button"
-                onClick={() => setActiveStep(totalSteps)}
-                className={`w-full flex items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left transition-colors cursor-pointer ${
-                  isReviewStep
-                    ? 'bg-blue-600 text-white'
-                    : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#14171F]'
-                }`}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <FileCode2 className="w-4 h-4 shrink-0" />
-                  <span className="text-sm font-medium truncate">Review &amp; Export</span>
-                </div>
-                <span className="text-xs font-mono tabular-nums opacity-80 shrink-0">
-                  {totalTokens}t
-                </span>
-              </button>
-            </div>
-          </nav>
-
-          {/* Active Creator Preset Card & Switcher */}
-          <div className="pt-4 border-t border-zinc-200 dark:border-zinc-800/80 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <AvatarFrame src={preset.authorAvatar} name={preset.author} size="sm" />
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 truncate">
-                    {preset.author}
-                  </p>
-                  <p className="text-[11px] text-blue-600 dark:text-blue-400 truncate">
-                    {preset.theme || 'General RP'} · {preset.formatStyle.toUpperCase()}
-                  </p>
-                </div>
-              </div>
-              <CreatorPageLink
-                url={preset.authorUrl}
-                platform={preset.authorPlatform}
-                authorName={preset.author}
-                size="xs"
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="active-preset-select"
-                className="block text-xs font-medium text-zinc-500 dark:text-zinc-400 mb-1.5"
-              >
-                Switch Creator Preset
-              </label>
-              <select
-                id="active-preset-select"
-                value={preset.id}
-                onChange={(e) => onSwitchPreset(e.target.value)}
-                className="w-full min-h-[40px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#12141A] px-3 py-2 text-xs font-medium text-zinc-800 dark:text-zinc-200 focus:outline-none focus:border-blue-500 cursor-pointer"
-              >
-                {allPresets.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} — {p.author} ({p.theme})
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-        </aside>
-
-        {/* Center Single-Step Focus Desk */}
-        <section className="min-w-0 rounded-2xl border border-zinc-200 dark:border-zinc-800/90 bg-white dark:bg-[#12141A] p-5 sm:p-8">
-          {!isReviewStep && currentField ? (
+  const stepContent = !isReviewStep && currentField ? (
             <div className="space-y-6">
               {/* Step Header */}
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-zinc-200/80 dark:border-zinc-800/80">
                 <div className="space-y-1.5 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+                  {/* hidden on phones: the mobile step selector bar already shows the position */}
+                  <div className="hidden flex-wrap items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400 md:flex">
                     <span className="font-mono tabular-nums">
                       Step {String(clampedIndex + 1).padStart(2, '0')} of {String(totalSteps).padStart(2, '0')}
                     </span>
                     <span aria-hidden="true">·</span>
                     <span>{currentField.stage}</span>
                     <span aria-hidden="true">·</span>
-                    <span>Maps to {currentField.cardMapping}</span>
+                    <span>
+                      Maps to{' '}
+                      {currentField.cardMapping === 'npcs'
+                        ? 'People'
+                        : currentField.cardMapping === 'locations'
+                          ? 'Places'
+                          : currentField.cardMapping}
+                    </span>
                     {currentField.required && (
                       <>
                         <span aria-hidden="true">·</span>
@@ -923,9 +682,17 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                       </>
                     )}
                   </div>
-                  <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50 text-balance">
-                    {currentField.label}
-                  </h1>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-900 dark:text-[#ECEAE4] text-balance">
+                      {currentField.label}
+                    </h1>
+                    {isRosterField(currentField) && (
+                      <Chip>
+                        {rosterEntries(character, currentField).filter((e) => e.name.trim()).length}{' '}
+                        {currentField.fieldType === 'npcs' ? 'people' : 'places'}
+                      </Chip>
+                    )}
+                  </div>
                 </div>
 
                 {/* Live Token Meter */}
@@ -954,9 +721,9 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                 </div>
               </div>
 
-              {/* Creator Preset Guidance */}
-              {currentField.promptHint && (
-                <div className="rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/80 dark:bg-[#161922] px-4 py-3.5 space-y-2">
+              {/* Creator Preset Guidance (roster steps show their hint in the editor's empty state) */}
+              {currentField.promptHint && !isRosterField(currentField) && (
+                <div className="rounded-xl border border-zinc-200/80 dark:border-zinc-800 bg-zinc-50/80 dark:bg-[#1C1C22] px-4 py-3.5 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
                       {currentField.fillInTheBlanks
@@ -979,6 +746,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
 
               {/* Tailored Field Editor by FieldType */}
               <div className="space-y-3">
+                {!isRosterField(currentField) && (
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label
                     htmlFor={`field-input-${currentField.id}`}
@@ -1032,7 +800,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                             }))
                           }
                           aria-label="Character Note injection depth"
-                          className="w-14 min-h-[32px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-2 py-1 font-mono text-xs tabular-nums text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
+                          className="w-14 min-h-[32px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-2 py-1 font-mono text-xs tabular-nums text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
                         />
                       </label>
                     )}
@@ -1058,6 +826,15 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                     )}
                   </div>
                 </div>
+                )}
+
+                {isRosterField(currentField) && (
+                  <RosterEditor
+                    character={character}
+                    field={currentField}
+                    onUpdateCharacter={onUpdateCharacter}
+                  />
+                )}
 
                 {/* 1. Short Text */}
                 {currentField.fieldType === 'short_text' && (
@@ -1068,7 +845,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                     value={currentValue}
                     onChange={(e) => updateCurrentFieldValue(e.target.value)}
                     placeholder={currentField.placeholder}
-                    className="w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-4 py-3.5 text-[15px] leading-relaxed text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-blue-500 transition-colors resize-y"
+                    className="w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-4 py-3.5 text-[15px] leading-relaxed text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-blue-500 transition-colors resize-y"
                   />
                 )}
 
@@ -1081,7 +858,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                     value={currentValue}
                     onChange={(e) => updateCurrentFieldValue(e.target.value)}
                     placeholder={currentField.placeholder}
-                    className="w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-4 py-3.5 text-[15px] leading-relaxed text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-blue-500 transition-colors resize-y"
+                    className="w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-4 py-3.5 text-[15px] leading-relaxed text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-blue-500 transition-colors resize-y"
                   />
                 )}
 
@@ -1100,12 +877,12 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                           }
                         }}
                         placeholder="Add a trait or contradiction and press Enter..."
-                        className="flex-1 min-h-[44px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-4 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-blue-500"
+                        className="flex-1 min-h-[44px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-4 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-blue-500"
                       />
                       <button
                         type="button"
                         onClick={addTrait}
-                        className="inline-flex items-center gap-1.5 min-h-[44px] rounded-xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 px-4 py-2 text-sm font-medium hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
+                        className="inline-flex items-center gap-1.5 min-h-[44px] rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-[#1A1208] transition-colors hover:bg-accent2 whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         <Plus className="w-4 h-4" />
                         <span>Add</span>
@@ -1120,7 +897,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                             type="button"
                             onClick={() => removeTrait(idx)}
                             title="Click to remove trait"
-                            className="inline-flex items-center gap-1.5 min-h-[34px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#161922] px-3 py-1 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:border-red-300 dark:hover:border-red-800 hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer"
+                            className="inline-flex items-center gap-1.5 min-h-[34px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#1C1C22] px-3 py-1 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:border-red-300 dark:hover:border-red-800 hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer"
                           >
                             <span>{trait}</span>
                             <X className="w-3 h-3 opacity-60" />
@@ -1136,7 +913,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                       value={currentValue}
                       onChange={(e) => updateCurrentFieldValue(e.target.value)}
                       placeholder={currentField.placeholder}
-                      className="w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-4 py-3 text-sm leading-relaxed text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-blue-500 resize-y"
+                      className="w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-4 py-3 text-sm leading-relaxed text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-blue-500 resize-y"
                     />
                   </div>
                 )}
@@ -1156,12 +933,12 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                           }
                         }}
                         placeholder="Add an entry or rule and press Enter..."
-                        className="flex-1 min-h-[44px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-4 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-blue-500"
+                        className="flex-1 min-h-[44px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-4 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-blue-500"
                       />
                       <button
                         type="button"
                         onClick={addListItem}
-                        className="inline-flex items-center gap-1.5 min-h-[44px] rounded-xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 px-4 py-2 text-sm font-medium hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 cursor-pointer"
+                        className="inline-flex items-center gap-1.5 min-h-[44px] rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-[#1A1208] transition-colors hover:bg-accent2 whitespace-nowrap shrink-0 cursor-pointer"
                       >
                         <Plus className="w-4 h-4" />
                         <span>Add</span>
@@ -1169,7 +946,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                     </div>
 
                     {listItems.length > 0 && (
-                      <ul className="divide-y divide-zinc-200/80 dark:divide-zinc-800/80 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-[#0D0F14]">
+                      <ul className="divide-y divide-zinc-200/80 dark:divide-zinc-800/80 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-[#101014]">
                         {listItems.map((item, idx) => (
                           <li key={idx} className="flex items-start justify-between gap-3 px-4 py-3 text-sm text-zinc-800 dark:text-zinc-200">
                             <span className="leading-relaxed">{item}</span>
@@ -1193,7 +970,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                       value={currentValue}
                       onChange={(e) => updateCurrentFieldValue(e.target.value)}
                       placeholder={currentField.placeholder}
-                      className="w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-4 py-3 text-sm leading-relaxed text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-blue-500 resize-y"
+                      className="w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-4 py-3 text-sm leading-relaxed text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-blue-500 resize-y"
                     />
                   </div>
                 )}
@@ -1208,7 +985,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                       value={currentValue}
                       onChange={(e) => updateCurrentFieldValue(e.target.value)}
                       placeholder={currentField.placeholder}
-                      className="w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-4 py-3.5 font-mono text-xs sm:text-sm leading-relaxed text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-blue-500 resize-y"
+                      className="w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-4 py-3.5 font-mono text-xs sm:text-sm leading-relaxed text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-blue-500 resize-y"
                     />
                   ) : (
                     <div className="space-y-4">
@@ -1217,7 +994,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                           {dialoguePairs.map((pair, idx) => (
                             <div
                               key={idx}
-                              className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#161922] p-4 space-y-2.5"
+                              className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#1C1C22] p-4 space-y-2.5"
                             >
                               <div className="flex items-center justify-between text-xs text-zinc-500 dark:text-zinc-400">
                                 <span className="font-mono">Exchange {String(idx + 1).padStart(2, '0')}</span>
@@ -1247,7 +1024,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                         </div>
                       )}
 
-                      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] p-4 space-y-3">
+                      <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] p-4 space-y-3">
                         <div>
                           <label className="block text-xs font-mono text-zinc-500 dark:text-zinc-400 mb-1">
                             {'{{user}}'} prompt
@@ -1275,7 +1052,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                         <button
                           type="button"
                           onClick={addDialoguePair}
-                          className="inline-flex items-center gap-1.5 min-h-[40px] rounded-xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 px-4 py-2 text-xs font-medium hover:opacity-90 transition-opacity cursor-pointer"
+                          className="inline-flex items-center gap-1.5 min-h-[40px] rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-[#1A1208] transition-colors hover:bg-accent2 cursor-pointer"
                         >
                           <Plus className="w-3.5 h-3.5" />
                           <span>Add Dialogue Exchange</span>
@@ -1286,182 +1063,13 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                 )}
               </div>
 
-              {/* Per-Step AI Co-Writer Panel (Strictly scoped to THIS step!) */}
-              {mode === 'ai' && (
-                <div className="pt-6 border-t border-zinc-200 dark:border-zinc-800/90 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                        AI Co-Writer for &ldquo;{currentField.label}&rdquo;
-                      </h2>
-                      <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                        {apiConfig.selectedModel
-                          ? `Using ${apiConfig.selectedModel} · Scoped strictly to this step using prior completed steps as context`
-                          : 'No OpenAI-compatible model selected yet'}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={onOpenApiSetup}
-                      className="inline-flex items-center gap-1.5 min-h-[36px] rounded-lg border border-zinc-200 dark:border-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:border-blue-500 hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer"
-                    >
-                      <SlidersHorizontal className="w-3.5 h-3.5" />
-                      <span>{apiConfig.selectedModel ? 'Change Model' : 'Connect API'}</span>
-                    </button>
-                  </div>
-
-                  {!apiConfig.selectedModel ? (
-                    <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#161922] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <p className="text-sm text-zinc-600 dark:text-zinc-300">
-                        Connect OpenRouter, OpenAI, DeepSeek, Ollama, or any OpenAI-compatible server and fetch models to co-write step by step.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={onOpenApiSetup}
-                        className="inline-flex items-center justify-center min-h-[40px] rounded-xl bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                      >
-                        Open API Setup
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      <div className="flex flex-col sm:flex-row gap-2">
-                        <input
-                          type="text"
-                          value={aiDirection}
-                          onChange={(e) => setAiDirection(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' && !aiLoading) {
-                              e.preventDefault();
-                              void handleAiAssist(isCurrentUntouched ? 'draft' : 'refine');
-                            }
-                          }}
-                          placeholder="Optional direction for this step (e.g., 'Make her guarded and observant, with dry humor')..."
-                          className="flex-1 min-h-[44px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-4 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-blue-500"
-                        />
-                        {aiLoading ? (
-                          <button
-                            type="button"
-                            onClick={() => abortRef.current?.abort()}
-                            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] rounded-xl bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                          >
-                            <Square className="w-3.5 h-3.5 fill-current" />
-                            <span>Stop</span>
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => void handleAiAssist('draft')}
-                            className="inline-flex items-center justify-center gap-1.5 min-h-[44px] rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                          >
-                            <Send className="w-3.5 h-3.5" />
-                            <span>Draft Step</span>
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          disabled={aiLoading || isCurrentUntouched}
-                          onClick={() => void handleAiAssist('refine')}
-                          className="min-h-[36px] rounded-lg border border-zinc-200 dark:border-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:border-blue-500 hover:text-blue-600 dark:hover:text-blue-400 disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer"
-                        >
-                          Refine current text
-                        </button>
-                        <button
-                          type="button"
-                          disabled={aiLoading}
-                          onClick={() => void handleAiAssist('brainstorm')}
-                          className="min-h-[36px] rounded-lg border border-zinc-200 dark:border-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:border-blue-500 hover:text-blue-600 dark:hover:text-blue-400 disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer"
-                        >
-                          Brainstorm 3 angles
-                        </button>
-                        <button
-                          type="button"
-                          disabled={aiLoading || isCurrentUntouched}
-                          onClick={() => void handleAiAssist('compress')}
-                          className="min-h-[36px] rounded-lg border border-zinc-200 dark:border-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:border-blue-500 hover:text-blue-600 dark:hover:text-blue-400 disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer"
-                        >
-                          Trim to ~{currentField.tokenTarget}t
-                        </button>
-                      </div>
-
-                      {aiError && (
-                        <div
-                          role="alert"
-                          className="rounded-xl border border-red-200 dark:border-red-900/70 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-sm text-red-700 dark:text-red-300"
-                        >
-                          {aiError}
-                        </div>
-                      )}
-
-                      {(aiOutput || aiLoading) && (
-                        <div className="rounded-xl border border-blue-200 dark:border-blue-900/70 bg-blue-50/40 dark:bg-blue-950/20 p-4 space-y-3">
-                          <div className="flex items-center justify-between gap-2 text-xs text-zinc-600 dark:text-zinc-400">
-                            <span className="font-medium text-blue-700 dark:text-blue-300">
-                              {aiLoading ? 'Streaming suggestion for this step...' : 'AI Suggestion'}
-                            </span>
-                            <span className="font-mono tabular-nums">
-                              ~{estimateTokens(aiOutput)} tokens
-                            </span>
-                          </div>
-                          <div className="whitespace-pre-wrap text-sm leading-relaxed text-zinc-800 dark:text-zinc-100">
-                            {aiOutput || 'Waiting for model response...'}
-                          </div>
-                          {!aiLoading && aiOutput && (
-                            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-blue-200/70 dark:border-blue-900/50">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  updateCurrentFieldValue(aiOutput);
-                                  setAiOutput('');
-                                }}
-                                className="min-h-[36px] rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-blue-700 transition-colors cursor-pointer"
-                              >
-                                Replace field
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const separator = currentValue.trim() ? '\n\n' : '';
-                                  updateCurrentFieldValue(currentValue.trim() + separator + aiOutput);
-                                  setAiOutput('');
-                                }}
-                                className="min-h-[36px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#12141A] px-3.5 py-1.5 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:border-blue-500 transition-colors cursor-pointer"
-                              >
-                                Append
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void copyText(aiOutput, 'ai-suggestion')}
-                                className="min-h-[36px] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#12141A] px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 cursor-pointer"
-                              >
-                                {copiedId === 'ai-suggestion' ? 'Copied' : 'Copy'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setAiOutput('')}
-                                className="min-h-[36px] rounded-lg px-3 py-1.5 text-xs text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 cursor-pointer"
-                              >
-                                Discard
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-
               {/* Step Footer Navigation */}
               <div className="pt-6 border-t border-zinc-200 dark:border-zinc-800/90 flex flex-wrap items-center justify-between gap-3">
                 <button
                   type="button"
                   disabled={clampedIndex === 0}
                   onClick={() => setActiveStep(clampedIndex - 1)}
-                  className="inline-flex items-center gap-2 min-h-[44px] rounded-xl border border-zinc-200 dark:border-zinc-800 px-4 py-2 text-sm font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-[#161922] disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-2 min-h-[44px] rounded-xl border border-zinc-200 dark:border-zinc-800 px-4 py-2 text-sm font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-[#1C1C22] disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer"
                 >
                   <ArrowLeft className="w-4 h-4" />
                   <span>Previous</span>
@@ -1484,7 +1092,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                   <button
                     type="button"
                     onClick={handleSaveAndNext}
-                    className="inline-flex items-center gap-2 min-h-[44px] rounded-xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 px-5 py-2 text-sm font-medium hover:opacity-90 active:scale-[0.99] transition-all cursor-pointer"
+                    className="inline-flex items-center gap-2 min-h-[44px] rounded-xl bg-accent px-5 py-2 text-sm font-semibold text-[#1A1208] transition-colors hover:bg-accent2 active:scale-[0.99] cursor-pointer"
                   >
                     <span>
                       {clampedIndex === totalSteps - 1 ? 'Review & Export' : 'Next Step'}
@@ -1502,7 +1110,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                   <p className="text-xs text-zinc-500 dark:text-zinc-400 tabular-nums">
                     Final Assembly · {completedCount} of {totalSteps} steps filled · ~{totalTokens} tokens total
                   </p>
-                  <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50 mt-1">
+                  <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-900 dark:text-[#ECEAE4] mt-1">
                     Review &amp; Export Character
                   </h1>
                 </div>
@@ -1520,13 +1128,13 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {activeFields.map((field, idx) => {
                   const rawVal = (character.values[field.id] || '').trim();
-                  const isFilled = !isFieldUntouchedTemplate(rawVal, field, character.name);
+                  const isFilled = isFieldFilled(character, field);
                   return (
                     <button
                       key={field.id}
                       type="button"
                       onClick={() => setActiveStep(idx)}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#161922] px-3.5 py-2.5 text-left hover:border-blue-500/50 transition-colors cursor-pointer"
+                      className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#1C1C22] px-3.5 py-2.5 text-left hover:border-blue-500/50 transition-colors cursor-pointer"
                     >
                       <div className="min-w-0">
                         <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">
@@ -1534,7 +1142,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                         </p>
                         <p className="text-xs text-zinc-500 dark:text-zinc-400">
                           {isFilled
-                            ? `${estimateTokens(rawVal)} tokens · Edit`
+                            ? `${isRosterField(field) ? rosterTokens(character, field) : estimateTokens(rawVal)} tokens · Edit`
                             : field.initialTemplate
                             ? 'Starter template · Click to fill'
                             : 'Empty · Click to write'}
@@ -1624,7 +1232,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                         className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left transition-colors cursor-pointer ${
                           isSelected
                             ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-500/15'
-                            : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-[#161922] hover:border-zinc-300 dark:hover:border-zinc-700'
+                            : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-[#1C1C22] hover:border-zinc-300 dark:hover:border-zinc-700'
                         }`}
                       >
                         <div className="min-w-0">
@@ -1650,7 +1258,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                 </div>
 
                 {expandedStandardSlot && (
-                  <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-[#0D0F14] p-4 space-y-2.5">
+                  <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-[#101014] p-4 space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <label
                         htmlFor="standard-slot-override"
@@ -1674,7 +1282,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                                   updatedAt: new Date().toISOString(),
                                 }))
                               }
-                              className="w-14 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#12141A] px-2 py-0.5 font-mono text-xs tabular-nums text-zinc-900 dark:text-zinc-100"
+                              className="w-14 rounded-md border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#16161B] px-2 py-0.5 font-mono text-xs tabular-nums text-zinc-900 dark:text-zinc-100"
                             />
                           </label>
                         )}
@@ -1699,7 +1307,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                           ? 'Depth-injected character note (extensions.depth_prompt.prompt)...'
                           : `Optional custom content for ${expandedStandardSlot}...`
                       }
-                      className="w-full rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#12141A] px-3 py-2 text-xs font-mono leading-relaxed text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500 resize-y"
+                      className="w-full rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#16161B] px-3 py-2 text-xs font-mono leading-relaxed text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500 resize-y"
                     />
                   </div>
                 )}
@@ -1709,7 +1317,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
               <div className="space-y-3 pt-2 border-t border-zinc-200/80 dark:border-zinc-800/80">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div
-                    className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-zinc-100 dark:bg-[#161922] border border-zinc-200 dark:border-zinc-800"
+                    className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-zinc-100 dark:bg-[#1C1C22] border border-zinc-200 dark:border-zinc-800"
                     role="tablist"
                     aria-label="Export format"
                   >
@@ -1731,7 +1339,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                         onClick={() => setExportTab(id)}
                         className={`min-h-[34px] px-3 py-1 text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                           exportTab === id
-                            ? 'bg-white dark:bg-[#222735] text-zinc-900 dark:text-zinc-50 shadow-xs'
+                            ? 'bg-white dark:bg-[#26262E] text-zinc-900 dark:text-zinc-50 shadow-xs'
                             : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                         }`}
                       >
@@ -1753,7 +1361,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                   )}
                 </div>
 
-                <pre className="max-h-[420px] overflow-auto rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0B0D12] p-4 font-mono text-xs leading-relaxed text-zinc-800 dark:text-zinc-200 whitespace-pre-wrap break-words">
+                <pre className="max-h-[420px] overflow-auto rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0B0B0D] p-4 font-mono text-xs leading-relaxed text-zinc-800 dark:text-zinc-200 whitespace-pre-wrap break-words">
                   {compiledOutput || 'No fields filled yet. Jump to Step 01 to begin writing.'}
                 </pre>
 
@@ -1770,7 +1378,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                         window.alert(err instanceof Error ? err.message : 'Could not create the PNG card.')
                       )
                     }
-                    className="inline-flex items-center gap-2 min-h-[44px] rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-700 transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-2 min-h-[44px] rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-medium text-[#1A1208] hover:bg-blue-700 transition-colors cursor-pointer"
                   >
                     <Download className="w-4 h-4" />
                     <span>Export PNG Card (.png)</span>
@@ -1784,7 +1392,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                         'application/json'
                       )
                     }
-                    className="inline-flex items-center gap-2 min-h-[44px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#161922] px-4 py-2.5 text-sm font-medium text-zinc-800 dark:text-zinc-200 hover:border-blue-500 transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-2 min-h-[44px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#1C1C22] px-4 py-2.5 text-sm font-medium text-zinc-800 dark:text-zinc-200 hover:border-blue-500 transition-colors cursor-pointer"
                   >
                     <Download className="w-4 h-4" />
                     <span>Export JSON (.json)</span>
@@ -1792,7 +1400,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                   <button
                     type="button"
                     onClick={() => void copyText(compiledOutput, 'export-copy')}
-                    className="inline-flex items-center gap-2 min-h-[44px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#161922] px-4 py-2.5 text-sm font-medium text-zinc-800 dark:text-zinc-200 hover:border-blue-500 transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-2 min-h-[44px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#1C1C22] px-4 py-2.5 text-sm font-medium text-zinc-800 dark:text-zinc-200 hover:border-blue-500 transition-colors cursor-pointer"
                   >
                     <Copy className="w-4 h-4" />
                     <span>{copiedId === 'export-copy' ? 'Copied to Clipboard' : 'Copy Preview'}</span>
@@ -1806,7 +1414,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                         'text/markdown'
                       )
                     }
-                    className="inline-flex items-center gap-2 min-h-[44px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#161922] px-4 py-2.5 text-sm font-medium text-zinc-800 dark:text-zinc-200 hover:border-blue-500 transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-2 min-h-[44px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#1C1C22] px-4 py-2.5 text-sm font-medium text-zinc-800 dark:text-zinc-200 hover:border-blue-500 transition-colors cursor-pointer"
                   >
                     <Download className="w-4 h-4" />
                     <span>Export Markdown (.md)</span>
@@ -1814,10 +1422,10 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                 </div>
               </div>
             </div>
-          )}
-        </section>
-      </div>
+    );
 
+  const overlays = (
+    <>
       {alembicImage && (
         <ImageCropDialog
           src={alembicImage}
@@ -1844,7 +1452,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
           aria-modal="true"
           aria-label="Live Character Card Preview"
         >
-          <div className="w-full max-w-xl h-full bg-white dark:bg-[#12141A] border-l border-zinc-200 dark:border-zinc-800 flex flex-col shadow-2xl">
+          <div className="w-full max-w-xl h-full bg-white dark:bg-[#16161B] border-l border-zinc-200 dark:border-zinc-800 flex flex-col shadow-2xl">
             <div className="flex items-center justify-between gap-4 px-6 py-4 border-b border-zinc-200 dark:border-zinc-800">
               <div>
                 <h2 className="font-display text-lg font-semibold text-zinc-900 dark:text-zinc-100">
@@ -1877,7 +1485,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                 </div>
               </div>
 
-              <pre className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0B0D12] p-4 font-mono text-xs leading-relaxed text-zinc-800 dark:text-zinc-200 whitespace-pre-wrap break-words">
+              <pre className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0B0B0D] p-4 font-mono text-xs leading-relaxed text-zinc-800 dark:text-zinc-200 whitespace-pre-wrap break-words">
                 {compileCharacterSheet(character, preset, preset.formatStyle, false) ||
                   'Start writing Step 01 to watch your character sheet assemble here.'}
               </pre>
@@ -1892,7 +1500,7 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
                     'drawer-copy'
                   )
                 }
-                className="inline-flex items-center gap-2 min-h-[42px] rounded-xl bg-blue-600 px-4 py-2 text-xs font-medium text-white hover:bg-blue-700 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-2 min-h-[42px] rounded-xl bg-blue-600 px-4 py-2 text-xs font-medium text-[#1A1208] hover:bg-blue-700 transition-colors cursor-pointer"
               >
                 <Copy className="w-3.5 h-3.5" />
                 <span>{copiedId === 'drawer-copy' ? 'Copied' : 'Copy Sheet'}</span>
@@ -1911,6 +1519,130 @@ export const StepBuilder: React.FC<StepBuilderProps> = ({
           </div>
         </div>
       )}
+    </>
+  );
+
+  const coWriterPanel = (
+    <CoWriterPanel
+      currentField={currentField}
+      apiConfig={apiConfig}
+      aiDirection={aiDirection}
+      onDirectionChange={setAiDirection}
+      aiOutput={aiOutput}
+      aiError={aiError}
+      aiLoading={aiLoading}
+      onAssist={(action) => void handleAiAssist(action)}
+      onAbort={() => abortRef.current?.abort()}
+      onOpenApiSetup={onOpenApiSetup}
+      currentValue={currentValue}
+      isCurrentUntouched={isCurrentUntouched}
+      onUpdateValue={updateCurrentFieldValue}
+      onClearOutput={() => setAiOutput('')}
+      onCopy={(text, id) => void copyText(text, id)}
+      copiedId={copiedId}
+      onSuggestRoster={() => void handleSuggestRoster()}
+      rosterSuggestLoading={rosterSuggestLoading}
+      rosterSuggestError={rosterSuggestError}
+      rosterSuggestNote={rosterSuggestNote}
+    />
+  );
+
+  const cardTab = (
+    <CardTab
+      character={character}
+      preset={preset}
+      allPresets={allPresets}
+      completedCount={completedCount}
+      totalSteps={totalSteps}
+      totalTokens={totalTokens}
+      onUpdateCharacter={onUpdateCharacter}
+      onSwitchPreset={onSwitchPreset}
+    />
+  );
+
+  const portraitTab = (
+    <PortraitTab
+      character={character}
+      onUpdateCharacter={onUpdateCharacter}
+      onGenerate={generateWithAlembic}
+      alembicError={alembicError}
+      alembicHint={alembicHint}
+    />
+  );
+
+  if (isMobile) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="shrink-0 border-b border-[#212129] bg-[#0F0F13] px-3 py-2">
+          <Segmented
+            value={phonePane}
+            onChange={setPhonePane}
+            options={[
+              { value: 'steps', label: 'Steps' },
+              { value: 'cowriter', label: 'Co-writer' },
+              { value: 'card', label: 'Card' },
+              { value: 'portrait', label: 'Portrait' },
+            ]}
+            className="flex w-full justify-between"
+          />
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {phonePane === 'steps' && (
+            <div className="px-4 pt-4 pb-10">
+              {mobileStepSelector}
+              {stepContent}
+            </div>
+          )}
+          {phonePane === 'cowriter' && <div className="p-3">{coWriterPanel}</div>}
+          {phonePane === 'card' && <div className="p-3">{cardTab}</div>}
+          {phonePane === 'portrait' && <div className="p-3">{portraitTab}</div>}
+        </div>
+        {overlays}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <StudioHeader
+        character={character}
+        preset={preset}
+        completedCount={completedCount}
+        totalSteps={totalSteps}
+        totalTokens={totalTokens}
+        onUpdateCharacter={onUpdateCharacter}
+        onPreview={() => setPreviewOpen(true)}
+        onExport={() => setActiveStep(totalSteps)}
+        onOpenSettings={onOpenApiSetup}
+      />
+      <div className="flex min-h-0 flex-1">
+        <StepRail
+          activeFields={activeFields}
+          character={character}
+          preset={preset}
+          clampedIndex={clampedIndex}
+          totalSteps={totalSteps}
+          completedCount={completedCount}
+          totalTokens={totalTokens}
+          missingStandardFields={missingStandardFields}
+          includeExtraStandard={includeExtraStandard}
+          onSelectStep={setActiveStep}
+          onToggleExtraStandard={handleToggleExtraStandardFields}
+        />
+        <div className="min-w-0 flex-1 overflow-y-auto">
+          <div className="mx-auto max-w-3xl px-6 py-6">{stepContent}</div>
+        </div>
+        <StudioInspector
+          tab={inspectorTab}
+          onTabChange={setInspectorTab}
+          collapsed={inspectorCollapsed}
+          onToggle={toggleInspector}
+          coWriter={coWriterPanel}
+          card={cardTab}
+          portrait={portraitTab}
+        />
+      </div>
+      {overlays}
     </div>
   );
 };

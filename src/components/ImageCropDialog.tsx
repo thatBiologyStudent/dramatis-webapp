@@ -110,7 +110,7 @@ export const ImageCropDialog: React.FC<ImageCropDialogProps> = ({
       aria-modal="true"
       aria-label={title}
     >
-      <div className="w-full max-w-md rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#12141A] p-5 shadow-2xl space-y-4">
+      <div className="w-full max-w-md rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#16161B] p-5 shadow-2xl space-y-4">
         <div className="flex items-center justify-between gap-3">
           <h2 className="font-display text-lg font-semibold text-zinc-900 dark:text-zinc-100">{title}</h2>
           <button
@@ -124,7 +124,7 @@ export const ImageCropDialog: React.FC<ImageCropDialogProps> = ({
         </div>
 
         {aspects.length > 1 && (
-          <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-200 dark:border-zinc-800 w-fit">
+          <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-zinc-100 dark:bg-[#101014] border border-zinc-200 dark:border-zinc-800 w-fit">
             {aspects.map((a) => (
               <button
                 key={a}
@@ -135,7 +135,7 @@ export const ImageCropDialog: React.FC<ImageCropDialogProps> = ({
                 }}
                 className={`min-h-[32px] px-3 py-1 text-xs font-medium rounded-lg cursor-pointer ${
                   aspect === a
-                    ? 'bg-white dark:bg-[#222735] text-zinc-900 dark:text-zinc-50 shadow-xs'
+                    ? 'bg-white dark:bg-[#26262E] text-zinc-900 dark:text-zinc-50 shadow-xs'
                     : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                 }`}
               >
@@ -145,7 +145,7 @@ export const ImageCropDialog: React.FC<ImageCropDialogProps> = ({
           </div>
         )}
 
-        <div className="flex justify-center rounded-xl bg-zinc-100 dark:bg-[#0B0D12] py-4">
+        <div className="flex justify-center rounded-xl bg-zinc-100 dark:bg-[#0B0B0D] py-4">
           <div
             className="relative overflow-hidden rounded-lg ring-2 ring-white/80 dark:ring-white/60 shadow-lg cursor-grab active:cursor-grabbing touch-none select-none"
             style={{ width: frameW, height: frameH }}
@@ -193,7 +193,7 @@ export const ImageCropDialog: React.FC<ImageCropDialogProps> = ({
             type="button"
             disabled={!img}
             onClick={save}
-            className="inline-flex items-center gap-2 min-h-[40px] rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-40 cursor-pointer"
+            className="inline-flex items-center gap-2 min-h-[40px] rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-[#1A1208] hover:bg-blue-700 disabled:opacity-40 cursor-pointer"
           >
             <Check className="w-4 h-4" />
             <span>Use picture</span>

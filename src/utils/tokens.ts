@@ -1,11 +1,14 @@
 import {
   CharacterDraft,
   CreatorPreset,
+  DraftLocation,
+  DraftNpc,
   OutputFormat,
   PresetField,
   StandardCardOverrideKey,
 } from '../types';
 import { resolveFieldTemplate, STANDARD_EXTRA_FIELDS } from '../data/presets';
+import { compileWorldCardV2 } from './worldCard';
 
 /**
  * Fast, realistic token approximation (~3.8 chars per token for English RP prose + formatting).
@@ -54,9 +57,43 @@ export function isFieldUntouchedTemplate(
   return clean === rawTemplate || clean === namedTemplate;
 }
 
+/** Roster steps ('npcs'/'locations') edit character.npcs / character.locations, not values[field.id]. */
+export function isRosterField(field: PresetField): boolean {
+  return field.fieldType === 'npcs' || field.fieldType === 'locations';
+}
+
+export function rosterEntries(
+  character: CharacterDraft,
+  field: PresetField
+): (DraftNpc | DraftLocation)[] {
+  if (field.fieldType === 'npcs') return character.npcs ?? [];
+  if (field.fieldType === 'locations') return character.locations ?? [];
+  return [];
+}
+
+/** Token cost of a roster step: every entry's name, description, looks and trigger words. */
+export function rosterTokens(character: CharacterDraft, field: PresetField): number {
+  return rosterEntries(character, field).reduce((sum, e) => {
+    const text =
+      'short_description' in e
+        ? [e.name, e.short_description, e.visual_tags, ...(e.keywords ?? [])]
+        : [e.name, e.description, e.visual_tags, ...(e.keywords ?? [])];
+    return sum + estimateTokens(text.filter(Boolean).join(' '));
+  }, 0);
+}
+
+/** Whether a step has real content: roster steps need at least one named entry. */
+export function isFieldFilled(character: CharacterDraft, field: PresetField): boolean {
+  if (isRosterField(field)) {
+    return rosterEntries(character, field).some((e) => e.name.trim().length > 0);
+  }
+  return !isFieldUntouchedTemplate(character.values[field.id], field, character.name);
+}
+
 export function getCharacterTotalTokens(character: CharacterDraft, preset: CreatorPreset): number {
   const allFields = getEffectivePresetFields(preset, Boolean(character.includeExtraStandardFields));
   const fieldTokens = allFields.reduce((sum, field) => {
+    if (isRosterField(field)) return sum + rosterTokens(character, field);
     const val = character.values[field.id];
     if (field.fillInTheBlanks) {
       const effective =
@@ -208,7 +245,13 @@ export function resolveStandardCardFields(
     if (field.cardMapping === 'description' || field.cardMapping === 'custom') {
       buckets.description.push(formatFieldSection(field, val, preset.formatStyle, character.name));
     } else if (field.cardMapping === 'personality') {
-      buckets.personality.push(val);
+      // World presets format personality fields like description fields (labeled sections),
+      // so e.g. Factions gets its own heading while rawBlock fields (World Rules & Lore) stay raw.
+      buckets.personality.push(
+        preset.cardKind === 'world'
+          ? formatFieldSection(field, val, preset.formatStyle, character.name)
+          : val
+      );
     } else if (field.cardMapping === 'scenario') {
       buckets.scenario.push(val);
     } else if (field.cardMapping === 'first_mes') {
@@ -280,6 +323,9 @@ export function resolveStandardCardFields(
  */
 export function compileCharacterCardV2(character: CharacterDraft, preset: CreatorPreset) {
   const fields = resolveStandardCardFields(character, preset);
+  if (preset.cardKind === 'world') {
+    return compileWorldCardV2(character, preset, fields);
+  }
   const charName = character.name.trim() || 'Unnamed Character';
   const creatorName = preset.author?.trim() || 'Dramatis Creator';
   const depthValue =
@@ -352,7 +398,7 @@ export function validateAndParsePresetJson(rawJson: string): { preset?: CreatorP
       return { error: 'Preset must contain a non-empty "fields" array.' };
     }
 
-    const validFieldTypes = new Set(['short_text', 'long_text', 'traits', 'dialogue', 'list']);
+    const validFieldTypes = new Set(['short_text', 'long_text', 'traits', 'dialogue', 'list', 'npcs', 'locations']);
     const validMappings = new Set([
       'name',
       'description',
@@ -367,6 +413,8 @@ export function validateAndParsePresetJson(rawJson: string): { preset?: CreatorP
       'alternate_greetings',
       'tags',
       'custom',
+      'npcs',
+      'locations',
     ]);
     const validFormats = new Set(['bracketed', 'markdown', 'plist', 'wpp', 'plain']);
 
@@ -453,6 +501,7 @@ export function validateAndParsePresetJson(rawJson: string): { preset?: CreatorP
         : 'bracketed',
       isBuiltIn: false,
       updatedAt: new Date().toISOString(),
+      cardKind: parsed.cardKind === 'world' ? 'world' : undefined,
       fields: sanitizedFields,
     };
 

@@ -55,7 +55,7 @@ export const AvatarFrame: React.FC<AvatarFrameProps> = ({
   const showImage = Boolean(src) && !imgFailed;
 
   return (
-    <div className={`relative shrink-0 overflow-hidden border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-[#161922] ${SIZE_CLASSES[size]}`}>
+    <div className={`relative shrink-0 overflow-hidden border border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-[#1C1C22] ${SIZE_CLASSES[size]}`}>
       {showImage ? (
         <img
           src={withBase(src || '')}
@@ -65,7 +65,7 @@ export const AvatarFrame: React.FC<AvatarFrameProps> = ({
           className="w-full h-full object-cover object-[50%_22%]"
         />
       ) : (
-        <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-zinc-200/80 to-zinc-100 dark:from-[#1B202C] dark:to-[#12141A] text-zinc-600 dark:text-zinc-300 font-display font-semibold select-none">
+        <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-zinc-200/80 to-zinc-100 dark:from-[#1C1C22] dark:to-[#16161B] text-zinc-600 dark:text-zinc-300 font-display font-semibold select-none">
           {initials ? <span>{initials}</span> : <User className="w-5 h-5 opacity-70" />}
         </div>
       )}
@@ -159,7 +159,7 @@ export const CreatorAvatarPicker: React.FC<CreatorAvatarPickerProps> = ({
           <button
             type="button"
             onClick={() => inputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 min-h-[34px] rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#12141A] px-3 py-1 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:border-blue-500 cursor-pointer"
+            className="inline-flex items-center gap-1.5 min-h-[34px] rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#16161B] px-3 py-1 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:border-blue-500 cursor-pointer"
           >
             <Upload className="w-3.5 h-3.5" />
             <span>{src ? 'Change picture' : 'Upload picture'}</span>

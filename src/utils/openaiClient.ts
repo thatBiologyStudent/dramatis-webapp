@@ -1,6 +1,6 @@
 import { AiAssistAction, ApiConfig, CharacterDraft, CreatorPreset, PresetField } from '../types';
 import { resolveFieldTemplate } from '../data/presets';
-import { getEffectivePresetFields, isFieldUntouchedTemplate } from './tokens';
+import { getEffectivePresetFields, isFieldUntouchedTemplate, isRosterField } from './tokens';
 
 export interface ProviderPresetOption {
   id: string;
@@ -348,4 +348,156 @@ export async function requestFieldAssistance({
 
   if (isLengthStop(finishReason)) onTruncated?.(outputLimit);
   return accumulated.trim();
+}
+
+/* -------------------------------------------------------------------------- */
+/* Roster suggestions (world cards: People / Places steps)                     */
+/* -------------------------------------------------------------------------- */
+
+export interface RosterSuggestion {
+  name: string;
+  description: string;
+  visual_tags: string;
+  keywords: string[];
+}
+
+interface RosterSuggestionParams {
+  config: ApiConfig;
+  preset: CreatorPreset;
+  character: CharacterDraft;
+  kind: 'npcs' | 'locations';
+  signal?: AbortSignal;
+}
+
+/**
+ * Parse the model's reply into roster suggestions, robustly: strip code fences,
+ * take the first `[`…last `]`, drop entries without a name or whose name already exists.
+ */
+export function parseRosterSuggestions(
+  content: string,
+  existingNames: string[]
+): RosterSuggestion[] {
+  let text = content.trim();
+  text = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  const start = text.indexOf('[');
+  const end = text.lastIndexOf(']');
+  if (start === -1 || end <= start) {
+    throw new Error('The model did not return a JSON array. Try again.');
+  }
+  let arr: unknown;
+  try {
+    arr = JSON.parse(text.slice(start, end + 1));
+  } catch {
+    throw new Error("Could not parse the model's JSON array. Try again.");
+  }
+  if (!Array.isArray(arr)) {
+    throw new Error("The model's reply was not a JSON array. Try again.");
+  }
+  const existing = new Set(existingNames.map((n) => n.toLowerCase()));
+  const out: RosterSuggestion[] = [];
+  for (const item of arr) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const name = typeof rec.name === 'string' ? rec.name.trim() : '';
+    if (!name || existing.has(name.toLowerCase())) continue;
+    const desc = rec.short_description ?? rec.description;
+    out.push({
+      name,
+      description: typeof desc === 'string' ? desc.trim() : '',
+      visual_tags: typeof rec.visual_tags === 'string' ? rec.visual_tags.trim() : '',
+      keywords: Array.isArray(rec.keywords)
+        ? rec.keywords.filter((k): k is string => typeof k === 'string')
+        : [],
+    });
+    existing.add(name.toLowerCase());
+  }
+  return out;
+}
+
+/**
+ * Ask the model for 3 new roster entries (people or places) for the world so far.
+ * Sends the filled text steps plus existing roster names (so it doesn't repeat them)
+ * and asks for a JSON array only. Non-streaming: JSON output parses more reliably
+ * from a complete reply. Uses the same temperature / max-token settings as the
+ * step co-writer (config.temperature, config.maxTokens with the stepOutputLimit floor).
+ */
+export async function requestRosterSuggestions({
+  config,
+  preset,
+  character,
+  kind,
+  signal,
+}: RosterSuggestionParams): Promise<RosterSuggestion[]> {
+  const cleanBase = normalizeBaseUrl(config.baseUrl);
+  if (!config.selectedModel.trim()) {
+    throw new Error('No model selected. Open Settings to fetch models and pick one.');
+  }
+
+  const isPeople = kind === 'npcs';
+  const activeFields = getEffectivePresetFields(preset, Boolean(character.includeExtraStandardFields));
+  const contextLines = activeFields
+    .filter((f) => !isRosterField(f) && !isFieldUntouchedTemplate(character.values[f.id], f, character.name))
+    .map((f) => `[${f.label}]\n${(character.values[f.id] || '').trim()}`);
+  const existingNames = (isPeople ? character.npcs ?? [] : character.locations ?? [])
+    .map((e) => e.name.trim())
+    .filter(Boolean);
+
+  const systemPrompt = [
+    'You are an expert roleplay world-building co-writer helping a creator build a world card one step at a time.',
+    `Active Creator Preset: "${preset.name}".`,
+    config.globalStylePrompt.trim() ? `Creator Global Style Notes: ${config.globalStylePrompt.trim()}` : '',
+    'CRITICAL RULES:',
+    '1. Reply with a JSON array only — no markdown code fences, no preamble, no commentary.',
+    isPeople
+      ? '2. Each array item is an object with exactly these keys: "name" (string), "short_description" (string, 2-4 sentences: role, what they want, and a secret or hook), "visual_tags" (string, comma-separated visual tags for an image prompt), "keywords" (array of strings, trigger words besides the name).'
+      : '2. Each array item is an object with exactly these keys: "name" (string), "description" (string, 2-4 sentences: what it is, what happens there, and a hook), "visual_tags" (string, comma-separated visual tags for an image prompt), "keywords" (array of strings, trigger words besides the name).',
+    '3. Ground every suggestion in the established world context. Do not repeat names that already exist.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const userPrompt = [
+    `World Working Title: ${character.name || 'Unnamed World'}`,
+    character.tagline ? `Tagline: ${character.tagline}` : '',
+    contextLines.length > 0
+      ? `Established World Context (filled steps):\n${contextLines.join('\n\n')}`
+      : 'No world steps filled yet.',
+    existingNames.length > 0
+      ? `Already existing ${isPeople ? 'people' : 'places'} (do not repeat): ${existingNames.join(', ')}`
+      : '',
+    `Task: Suggest 3 new ${isPeople ? 'people the narrator plays' : 'places where scenes happen'} for this world, as a JSON array only.`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const response = await fetch(`${cleanBase}/chat/completions`, {
+    method: 'POST',
+    headers: buildHeaders(config.apiKey, cleanBase),
+    signal,
+    body: JSON.stringify({
+      model: config.selectedModel.trim(),
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+      temperature: config.temperature,
+      max_tokens: Math.min(Math.max(config.maxTokens || 0, 3000), 16000),
+      stream: false,
+    }),
+  });
+
+  if (!response.ok) {
+    let detail = '';
+    try {
+      const errJson = await response.json();
+      detail = errJson?.error?.message || errJson?.message || '';
+    } catch {
+      // ignore
+    }
+    throw new Error(`AI request failed (HTTP ${response.status})${detail ? `: ${detail}` : ''}`);
+  }
+
+  const data = await response.json();
+  const content: string = data?.choices?.[0]?.message?.content || '';
+  return parseRosterSuggestions(content, existingNames);
 }

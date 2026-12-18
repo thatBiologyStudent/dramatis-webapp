@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs>
+ <linearGradient id="cool" gradientUnits="userSpaceOnUse" x1="0" y1="170" x2="0" y2="420"><stop offset="0" stop-color="#5FD0F5"/><stop offset=".55" stop-color="#6F86F0"/><stop offset="1" stop-color="#7A55E0"/></linearGradient>
+ <linearGradient id="gold" gradientUnits="userSpaceOnUse" x1="0" y1="40" x2="0" y2="470"><stop offset="0" stop-color="#F3DFA4"/><stop offset="1" stop-color="#D49A45"/></linearGradient>
+</defs><path d="M104 470 L150 42 L196 470 Z" fill="url(#gold)"/><path d="M150 62 C330 62 440 150 440 256 C440 362 330 450 150 450" fill="none" stroke="url(#gold)" stroke-width="44" stroke-linecap="round"/><g transform="translate(240 214) scale(1.0)" stroke="#B9A0F0" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M-56 -62 Q0 -78 56 -62 Q62 10 32 52 Q0 84 -32 52 Q-62 10 -56 -62 Z" fill="none" stroke-width="16"/>
+  <path d="M-40 -22 Q-24 -34 -8 -22 Q-24 -12 -40 -22Z M8 -22 Q24 -34 40 -22 Q24 -12 8 -22Z" fill="#B9A0F0" stroke-width="4"/>
+  <path d="M-24 34 Q0 16 24 34" fill="none" stroke-width="11.2"/></g><g transform="translate(316 290) scale(1.15)" stroke="url(#cool)" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M-56 -62 Q0 -78 56 -62 Q62 10 32 52 Q0 84 -32 52 Q-62 10 -56 -62 Z" fill="none" stroke-width="16"/>
+  <path d="M-40 -22 Q-24 -34 -8 -22 Q-24 -12 -40 -22Z M8 -22 Q24 -34 40 -22 Q24 -12 8 -22Z" fill="url(#cool)" stroke-width="4"/>
+  <path d="M-24 22 Q0 40 24 22" fill="none" stroke-width="11.2"/></g></svg>

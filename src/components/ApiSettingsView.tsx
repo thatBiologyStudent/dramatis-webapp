@@ -4,13 +4,16 @@ import {
   Download,
   Eye,
   EyeOff,
+  HardDrive,
+  Info,
   Loader2,
-  Moon,
+  Plug,
   RefreshCw,
   Search,
-  Sun,
+  Sparkles,
   Upload,
   Zap,
+  type LucideIcon,
 } from 'lucide-react';
 import { ApiConfig } from '../types';
 import {
@@ -19,25 +22,32 @@ import {
   testCompatibleModel,
 } from '../utils/openaiClient';
 import { PWAInstallButton } from './PWAInstallButton';
+import { Button, Segmented } from '../ui';
+import { APP_VERSION } from '../changelog';
+import { WhatsNewDialog } from '../shell/WhatsNew';
+import { CommunityLinks } from './CommunityLinks';
+
+type SettingsSection = 'providers' | 'cowriter' | 'data' | 'about';
+
+const SECTIONS: { id: SettingsSection; label: string; icon: LucideIcon }[] = [
+  { id: 'providers', label: 'Providers', icon: Plug },
+  { id: 'cowriter', label: 'Co-writer', icon: Sparkles },
+  { id: 'data', label: 'Local data', icon: HardDrive },
+  { id: 'about', label: 'About', icon: Info },
+];
 
 interface ApiSettingsViewProps {
   apiConfig: ApiConfig;
   onUpdateApiConfig: (patch: Partial<ApiConfig>) => void;
-  isDark: boolean;
-  onToggleTheme: () => void;
   onExportWorkspaceBackup: () => void;
   onImportWorkspaceBackup: (rawJson: string) => { ok: boolean; error?: string };
-  onReturnToStudio: () => void;
 }
 
 export const ApiSettingsView: React.FC<ApiSettingsViewProps> = ({
   apiConfig,
   onUpdateApiConfig,
-  isDark,
-  onToggleTheme,
   onExportWorkspaceBackup,
   onImportWorkspaceBackup,
-  onReturnToStudio,
 }) => {
   const [showKey, setShowKey] = useState(false);
   const [fetchingModels, setFetchingModels] = useState(false);
@@ -47,6 +57,8 @@ export const ApiSettingsView: React.FC<ApiSettingsViewProps> = ({
   const [testStatus, setTestStatus] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
   const backupInputRef = useRef<HTMLInputElement | null>(null);
+  const [section, setSection] = useState<SettingsSection>('providers');
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
 
   const filteredModels = useMemo(() => {
     const q = modelSearch.trim().toLowerCase();
@@ -113,31 +125,46 @@ export const ApiSettingsView: React.FC<ApiSettingsViewProps> = ({
   };
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-24 md:pb-14 space-y-8">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-6 border-b border-zinc-200 dark:border-zinc-800">
-        <div>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            OpenAI-Compatible Endpoint &amp; Offline PWA Preferences
-          </p>
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50 mt-1">
-            API Setup &amp; Workspace
-          </h1>
+    <div className="flex flex-col gap-5 md:flex-row md:gap-6">
+      {/* Section nav: left column on desktop, pill row on phones */}
+      <nav className="shrink-0 self-start md:sticky md:top-0 md:w-44">
+        <div className="md:hidden">
+          <Segmented
+            size="sm"
+            value={section}
+            onChange={setSection}
+            options={SECTIONS.map((s) => ({ value: s.id, label: s.label }))}
+            className="flex w-full justify-between"
+          />
         </div>
-        <button
-          type="button"
-          onClick={onReturnToStudio}
-          className="inline-flex items-center justify-center min-h-[42px] rounded-xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 px-4 py-2 text-sm font-medium hover:opacity-90 cursor-pointer shrink-0"
-        >
-          Back to Studio
-        </button>
-      </div>
+        <div className="hidden space-y-0.5 md:block">
+          {SECTIONS.map((s) => {
+            const active = section === s.id;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setSection(s.id)}
+                className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] transition-colors ${
+                  active
+                    ? 'bg-[#1C1C22] text-[#ECEAE4]'
+                    : 'text-[#9C988D] hover:bg-[#16161B] hover:text-[#ECEAE4]'
+                }`}
+              >
+                <s.icon className={`h-4 w-4 ${active ? 'text-accent' : 'text-[#706D64]'}`} />
+                {s.label}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
 
-      {/* Section 1: OpenAI-Compatible Connection */}
-      <section className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#12141A] p-6 space-y-6">
+      <div className="min-w-0 flex-1">
+      {/* Section 1: Providers (API connection, models, keys) */}
+      {section === 'providers' && (
+      <section className="space-y-6">
         <div>
-          <h2 className="font-display text-xl font-semibold text-zinc-900 dark:text-zinc-100">
-            01. Connect an OpenAI-Compatible API
-          </h2>
+          <h2 className="text-[11px] font-medium text-[#9C988D]">API connection</h2>
           <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
             Connect directly from your browser to OpenRouter, OpenAI, DeepSeek, Groq, Ollama, LM Studio, or any custom `/v1` server. Credentials remain strictly on your device.
           </p>
@@ -162,7 +189,7 @@ export const ApiSettingsView: React.FC<ApiSettingsViewProps> = ({
                   className={`min-h-[42px] rounded-xl border px-3 py-2 text-xs font-medium text-center transition-colors cursor-pointer ${
                     selected
                       ? 'border-blue-600 bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300'
-                      : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#161922] text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-zinc-700'
+                      : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#1C1C22] text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-zinc-700'
                   }`}
                 >
                   {provider.label}
@@ -187,7 +214,7 @@ export const ApiSettingsView: React.FC<ApiSettingsViewProps> = ({
               value={apiConfig.baseUrl}
               onChange={(e) => onUpdateApiConfig({ baseUrl: e.target.value })}
               placeholder="https://openrouter.ai/api/v1"
-              className="w-full min-h-[44px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-3.5 py-2 font-mono text-xs sm:text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
+              className="w-full min-h-[44px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-3.5 py-2 font-mono text-xs sm:text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
             />
           </div>
 
@@ -206,7 +233,7 @@ export const ApiSettingsView: React.FC<ApiSettingsViewProps> = ({
                 onChange={(e) => onUpdateApiConfig({ apiKey: e.target.value })}
                 placeholder="sk-..."
                 autoComplete="off"
-                className="w-full min-h-[44px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] pl-3.5 pr-11 py-2 font-mono text-xs sm:text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
+                className="w-full min-h-[44px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] pl-3.5 pr-11 py-2 font-mono text-xs sm:text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
               />
               <button
                 type="button"
@@ -235,7 +262,7 @@ export const ApiSettingsView: React.FC<ApiSettingsViewProps> = ({
             type="button"
             disabled={fetchingModels || !apiConfig.baseUrl.trim()}
             onClick={() => void handleFetchModels()}
-            className="inline-flex items-center gap-2 min-h-[44px] rounded-xl bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-45 transition-colors cursor-pointer shrink-0"
+            className="inline-flex items-center gap-2 min-h-[44px] rounded-xl bg-blue-600 px-5 py-2 text-sm font-medium text-[#1A1208] hover:bg-blue-700 disabled:opacity-45 transition-colors cursor-pointer shrink-0"
           >
             {fetchingModels ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -275,7 +302,7 @@ export const ApiSettingsView: React.FC<ApiSettingsViewProps> = ({
                 value={apiConfig.selectedModel}
                 onChange={(e) => onUpdateApiConfig({ selectedModel: e.target.value })}
                 placeholder="Fetch models above or type a model ID (e.g., deepseek/deepseek-chat)"
-                className="w-full min-h-[44px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-3.5 py-2 font-mono text-xs sm:text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
+                className="w-full min-h-[44px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-3.5 py-2 font-mono text-xs sm:text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
               />
             </div>
 
@@ -283,7 +310,7 @@ export const ApiSettingsView: React.FC<ApiSettingsViewProps> = ({
               type="button"
               disabled={testingModel || !apiConfig.selectedModel.trim()}
               onClick={() => void handleTestModel()}
-              className="inline-flex items-center justify-center gap-2 min-h-[44px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#161922] px-4 py-2 text-sm font-medium text-zinc-800 dark:text-zinc-200 hover:border-blue-500 disabled:opacity-45 cursor-pointer shrink-0"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#1C1C22] px-4 py-2 text-sm font-medium text-zinc-800 dark:text-zinc-200 hover:border-blue-500 disabled:opacity-45 cursor-pointer shrink-0"
             >
               {testingModel ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -317,7 +344,7 @@ export const ApiSettingsView: React.FC<ApiSettingsViewProps> = ({
                   value={modelSearch}
                   onChange={(e) => setModelSearch(e.target.value)}
                   placeholder="Search fetched models..."
-                  className="w-full min-h-[40px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0D0F14] pl-10 pr-4 py-2 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
+                  className="w-full min-h-[40px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#101014] pl-10 pr-4 py-2 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
                 />
               </div>
 
@@ -331,8 +358,8 @@ export const ApiSettingsView: React.FC<ApiSettingsViewProps> = ({
                       onClick={() => onUpdateApiConfig({ selectedModel: modelId })}
                       className={`w-full min-h-[40px] flex items-center justify-between gap-3 px-3.5 py-2 text-left font-mono text-xs transition-colors cursor-pointer ${
                         isSelected
-                          ? 'bg-blue-600 text-white font-medium'
-                          : 'bg-white dark:bg-[#0D0F14] text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-[#161922]'
+                          ? 'bg-blue-600 text-[#1A1208] font-medium'
+                          : 'bg-white dark:bg-[#101014] text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-[#1C1C22]'
                       }`}
                     >
                       <span className="truncate">{modelId}</span>
@@ -350,12 +377,12 @@ export const ApiSettingsView: React.FC<ApiSettingsViewProps> = ({
           )}
         </div>
       </section>
+      )}
 
-      {/* Section 2: Generation Tuning */}
-      <section className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#12141A] p-6 space-y-5">
-        <h2 className="font-display text-xl font-semibold text-zinc-900 dark:text-zinc-100">
-          02. Co-Writer Tuning
-        </h2>
+      {/* Section 2: Co-writer (generation tuning) */}
+      {section === 'cowriter' && (
+      <section className="space-y-5">
+        <h2 className="text-[11px] font-medium text-[#9C988D]">Co-writer tuning</h2>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
           <div>
@@ -414,16 +441,16 @@ export const ApiSettingsView: React.FC<ApiSettingsViewProps> = ({
             value={apiConfig.globalStylePrompt}
             onChange={(e) => onUpdateApiConfig({ globalStylePrompt: e.target.value })}
             placeholder="Example: Favor grounded, understated literary prose. Avoid purple prose, melodrama, or controlling {{user}}."
-            className="w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-blue-500 resize-y"
+            className="w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-blue-500 resize-y"
           />
         </div>
       </section>
+      )}
 
-      {/* Section 3: PWA Install, Appearance & Local Backup */}
-      <section className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#12141A] p-6 space-y-5">
-        <h2 className="font-display text-xl font-semibold text-zinc-900 dark:text-zinc-100">
-          03. Offline App &amp; Data
-        </h2>
+      {/* Section 3: Local data (install app, workspace backup) */}
+      {section === 'data' && (
+      <section className="space-y-5">
+        <h2 className="text-[11px] font-medium text-[#9C988D]">Offline app &amp; data</h2>
 
         <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-zinc-200/80 dark:border-zinc-800/80">
           <div>
@@ -436,14 +463,6 @@ export const ApiSettingsView: React.FC<ApiSettingsViewProps> = ({
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             <PWAInstallButton variant="prominent" />
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              className="inline-flex items-center gap-2 min-h-[44px] rounded-xl border border-zinc-200 dark:border-zinc-800 px-4 py-2 text-sm font-medium text-zinc-800 dark:text-zinc-200 hover:border-blue-500 cursor-pointer"
-            >
-              {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-              <span>{isDark ? 'Light Theme' : 'Dark Theme'}</span>
-            </button>
           </div>
         </div>
 
@@ -487,6 +506,39 @@ export const ApiSettingsView: React.FC<ApiSettingsViewProps> = ({
           <p className="text-xs text-blue-600 dark:text-blue-400">{backupNotice}</p>
         )}
       </section>
+      )}
+
+      {/* Section 4: About */}
+      {section === 'about' && (
+        <section className="space-y-5">
+          <h2 className="text-[11px] font-medium text-[#9C988D]">About</h2>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                Dramatis v{APP_VERSION}
+              </p>
+              <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                Build roleplay characters step by step. Presets, drafts and keys stay in this
+                browser.
+              </p>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={<Sparkles size={13} />}
+              onClick={() => setWhatsNewOpen(true)}
+            >
+              What&apos;s new
+            </Button>
+          </div>
+          <div>
+            <p className="mb-1.5 text-[11px] font-medium text-[#9C988D]">Community</p>
+            <CommunityLinks variant="footer" />
+          </div>
+        </section>
+      )}
+      </div>
+      <WhatsNewDialog open={whatsNewOpen} onClose={() => setWhatsNewOpen(false)} />
     </div>
   );
 };

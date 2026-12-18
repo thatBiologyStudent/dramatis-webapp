@@ -22,8 +22,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'c
         onClick={() => void install()}
         className={
           variant === 'prominent'
-            ? 'inline-flex items-center justify-center gap-2 min-h-[44px] rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-700 active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer'
-            : 'inline-flex items-center justify-center gap-1.5 min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#14171F] px-3 py-1.5 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:border-blue-500/50 hover:text-blue-600 dark:hover:text-blue-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer'
+            ? 'inline-flex items-center justify-center gap-2 min-h-[44px] rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-medium text-[#1A1208] hover:bg-blue-700 active:scale-[0.98] transition-all whitespace-nowrap shrink-0 cursor-pointer'
+            : 'inline-flex items-center justify-center gap-1.5 min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#16161B] px-3 py-1.5 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:border-blue-500/50 hover:text-blue-600 dark:hover:text-blue-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer'
         }
       >
         <Download className="w-3.5 h-3.5 shrink-0" />
@@ -40,8 +40,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'c
           onClick={() => setShowIOSGuide(true)}
           className={
             variant === 'prominent'
-              ? 'inline-flex items-center justify-center gap-2 min-h-[44px] rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer'
-              : 'inline-flex items-center justify-center gap-1.5 min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#14171F] px-3 py-1.5 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:border-blue-500/50 transition-colors whitespace-nowrap shrink-0 cursor-pointer'
+              ? 'inline-flex items-center justify-center gap-2 min-h-[44px] rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-medium text-[#1A1208] hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer'
+              : 'inline-flex items-center justify-center gap-1.5 min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#16161B] px-3 py-1.5 text-xs font-medium text-zinc-800 dark:text-zinc-200 hover:border-blue-500/50 transition-colors whitespace-nowrap shrink-0 cursor-pointer'
           }
         >
           <Share className="w-3.5 h-3.5 shrink-0" />
@@ -55,9 +55,9 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'c
             aria-modal="true"
             aria-label="Install Dramatis on iOS"
           >
-            <div className="w-full max-w-sm rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#12141A] p-6 shadow-xl">
+            <div className="w-full max-w-sm rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#16161B] p-6 shadow-xl">
               <div className="flex items-start justify-between gap-4">
-                <h3 className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+                <h3 className="font-display text-lg font-semibold text-zinc-900 dark:text-zinc-100">
                   Install Dramatis on iPhone or iPad
                 </h3>
                 <button
@@ -83,7 +83,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'c
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
-                className="mt-6 w-full min-h-[44px] rounded-xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-sm font-medium hover:opacity-90 transition-opacity cursor-pointer"
+                className="mt-6 w-full min-h-[44px] rounded-xl bg-accent text-[#1A1208] text-sm font-semibold transition-colors hover:bg-accent2 cursor-pointer"
               >
                 Got it
               </button>

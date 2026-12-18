@@ -116,7 +116,7 @@ export const CreatorPageLink: React.FC<CreatorPageLinkProps> = ({
       rel="noopener noreferrer"
       onClick={(e) => e.stopPropagation()}
       aria-label={`Visit ${authorName ? `${authorName} ` : ''}on ${label} (opens in new tab)`}
-      className={`inline-flex items-center font-medium border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#161922] text-zinc-700 dark:text-zinc-200 hover:border-blue-500 hover:text-blue-600 dark:hover:text-blue-400 transition-colors whitespace-nowrap shrink-0 ${sizeClasses}`}
+      className={`inline-flex items-center font-medium border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#1C1C22] text-zinc-700 dark:text-zinc-200 hover:border-blue-500 hover:text-blue-600 dark:hover:text-blue-400 transition-colors whitespace-nowrap shrink-0 ${sizeClasses}`}
     >
       <span>On {label}</span>
       {key === 'wyvern' ? (

@@ -4,6 +4,7 @@ import {
   ArrowUp,
   Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Copy,
   Download,
@@ -45,6 +46,8 @@ import {
 import { AvatarFrame, CreatorAvatarPicker } from './AvatarFrame';
 import { CreatorPageLink } from './CreatorPageLink';
 import { DiscordMark, SubmitPublicModal } from './SubmitPublicModal';
+import { Button, Chip, Segmented } from '../ui';
+import { HeaderSettingsButton, headerBtn } from '../shell/HeaderSettingsButton';
 
 interface PresetStudioProps {
   presets: CreatorPreset[];
@@ -73,6 +76,7 @@ interface PresetStudioProps {
   onDeletePreset: (presetId: string) => void;
   onStartCharacterWithPreset: (presetId: string) => void;
   onOpenApiSetup: () => void;
+  onOpenSettings: () => void;
 }
 
 const FIELD_TYPE_OPTIONS: { value: FieldType; label: string }[] = [
@@ -81,6 +85,8 @@ const FIELD_TYPE_OPTIONS: { value: FieldType; label: string }[] = [
   { value: 'traits', label: 'Trait Chips / Comma List' },
   { value: 'list', label: 'Bulleted List / Rules' },
   { value: 'dialogue', label: 'Dialogue Exchanges (<START>)' },
+  { value: 'npcs', label: 'People (NPC list)' },
+  { value: 'locations', label: 'Places (location list)' },
 ];
 
 const CARD_SLOT_OPTIONS: { value: CardSlot; label: string }[] = [
@@ -96,6 +102,8 @@ const CARD_SLOT_OPTIONS: { value: CardSlot; label: string }[] = [
   { value: 'alternate_greetings', label: 'Alternate Greetings' },
   { value: 'tags', label: 'Tags' },
   { value: 'custom', label: 'Custom Section (appended to AI Description)' },
+  { value: 'npcs', label: 'People (world roster — not a text slot)' },
+  { value: 'locations', label: 'Places (world roster — not a text slot)' },
 ];
 
 const OUTPUT_FORMAT_OPTIONS: { value: OutputFormat; label: string }[] = [
@@ -151,6 +159,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
   onDeletePreset,
   onStartCharacterWithPreset,
   onOpenApiSetup,
+  onOpenSettings,
 }) => {
   const [editingPreset, setEditingPreset] = useState<CreatorPreset | null>(null);
   const [editingFromExtraction, setEditingFromExtraction] = useState(false);
@@ -186,6 +195,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
   const [extractExcludeNotes, setExtractExcludeNotes] = useState(true);
   const [extractSubmitPublic, setExtractSubmitPublic] = useState(false);
   const [showPublishModal, setShowPublishModal] = useState(false);
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [extractCreatorName, setExtractCreatorName] = useState('');
   const [extractTheme, setExtractTheme] = useState('');
   const [extractPlatform, setExtractPlatform] = useState('');
@@ -203,6 +213,14 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
       : presetTab === 'mine' && !discordUser
       ? 'browse'
       : presetTab;
+
+  const tabOptions: { value: 'browse' | 'mine' | 'review'; label: string; count: number }[] = [
+    { value: 'browse', label: 'Browse', count: presets.length },
+    { value: 'mine', label: 'My submissions', count: mySubmissions.length },
+  ];
+  if (discordUser?.isAdmin) {
+    tabOptions.push({ value: 'review', label: 'Review queue', count: pendingReviews.length });
+  }
 
   const openExtractModal = (forPublishing = false) => {
     setExtractError(null);
@@ -587,7 +605,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
     };
 
     return (
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-24 md:pb-14 space-y-8">
+      <div className="mx-auto min-h-0 w-full max-w-5xl flex-1 space-y-8 overflow-y-auto px-4 py-6 sm:px-6 lg:px-8">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-zinc-200 dark:border-zinc-800">
           <div>
             <p className="text-xs text-zinc-500 dark:text-zinc-400">
@@ -596,9 +614,26 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                 : 'Creator Preset Layout Editor'}{' '}
               · {editingPreset.fields.length} sequential steps
             </p>
-            <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50 mt-1">
+            <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-900 dark:text-[#ECEAE4] mt-1">
               {editingPreset.name || 'Untitled Preset'}
             </h1>
+            <div className="mt-2 flex items-center gap-2">
+              <span className="text-[11px] font-medium text-[#9C988D]">Card type</span>
+              <Segmented
+                size="sm"
+                value={editingPreset.cardKind === 'world' ? 'world' : 'character'}
+                onChange={(v) =>
+                  setEditingPreset({
+                    ...editingPreset,
+                    cardKind: v === 'world' ? 'world' : undefined,
+                  })
+                }
+                options={[
+                  { value: 'character', label: 'Character' },
+                  { value: 'world', label: 'World' },
+                ]}
+              />
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <button
@@ -610,7 +645,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                 setSaveCommunityError(null);
                 setEditingPreset(null);
               }}
-              className="min-h-[42px] rounded-xl border border-zinc-200 dark:border-zinc-800 px-4 py-2 text-sm font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#161922] disabled:opacity-40 cursor-pointer"
+              className="min-h-[42px] rounded-xl border border-zinc-200 dark:border-zinc-800 px-4 py-2 text-sm font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-[#1C1C22] disabled:opacity-40 cursor-pointer"
             >
               Cancel
             </button>
@@ -628,7 +663,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
               type="button"
               disabled={savingCommunity || !editingPreset.name.trim()}
               onClick={() => void handleSaveEdited()}
-              className="inline-flex items-center gap-2 min-h-[42px] rounded-xl bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-40 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-2 min-h-[42px] rounded-xl bg-blue-600 px-5 py-2 text-sm font-medium text-[#1A1208] hover:bg-blue-700 disabled:opacity-40 transition-colors cursor-pointer"
             >
               {savingCommunity ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -674,7 +709,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
               <button
                 type="button"
                 onClick={handleSaveAndSubmitPublic}
-                className="inline-flex items-center justify-center gap-1.5 min-h-[36px] rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-blue-700 shrink-0 cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 min-h-[36px] rounded-lg bg-blue-600 px-3.5 py-1.5 text-xs font-medium text-[#1A1208] hover:bg-blue-700 shrink-0 cursor-pointer"
               >
                 <Globe className="w-3.5 h-3.5" />
                 <span>Save &amp; Publish</span>
@@ -684,7 +719,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
         )}
 
         {/* Preset Metadata */}
-        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#12141A] p-6 space-y-5">
+        <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#16161B] p-6 space-y-5">
           <div className="pb-5 border-b border-zinc-200/70 dark:border-zinc-800/70">
             <CreatorAvatarPicker
               src={editingPreset.authorAvatar}
@@ -704,7 +739,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                 type="text"
                 value={editingPreset.name}
                 onChange={(e) => setEditingPreset({ ...editingPreset, name: e.target.value })}
-                className="w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-3.5 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
+                className="w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-3.5 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
               />
             </div>
             <div>
@@ -715,7 +750,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                 type="text"
                 value={editingPreset.author}
                 onChange={(e) => setEditingPreset({ ...editingPreset, author: e.target.value })}
-                className="w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-3.5 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
+                className="w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-3.5 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
               />
             </div>
             <div>
@@ -726,7 +761,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                 type="text"
                 value={editingPreset.theme}
                 onChange={(e) => setEditingPreset({ ...editingPreset, theme: e.target.value })}
-                className="w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-3.5 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
+                className="w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-3.5 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
               />
             </div>
             <div>
@@ -738,7 +773,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                 onChange={(e) =>
                   setEditingPreset({ ...editingPreset, formatStyle: e.target.value as OutputFormat })
                 }
-                className="w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-3.5 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
+                className="w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-3.5 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
               >
                 {OUTPUT_FORMAT_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -756,7 +791,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                 value={editingPreset.authorPlatform || ''}
                 onChange={(e) => setEditingPreset({ ...editingPreset, authorPlatform: e.target.value })}
                 placeholder="Wyvern"
-                className="w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-3.5 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-blue-500"
+                className="w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-3.5 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-blue-500"
               />
             </div>
             <div>
@@ -768,7 +803,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                 value={editingPreset.authorUrl || ''}
                 onChange={(e) => setEditingPreset({ ...editingPreset, authorUrl: e.target.value })}
                 placeholder="https://app.wyvern.chat/profiles/..."
-                className="w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-3.5 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-blue-500"
+                className="w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-3.5 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-blue-500"
               />
             </div>
             <div className="md:col-span-2">
@@ -779,7 +814,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                 type="text"
                 value={editingPreset.description}
                 onChange={(e) => setEditingPreset({ ...editingPreset, description: e.target.value })}
-                className="w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-3.5 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
+                className="w-full min-h-[42px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-3.5 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
               />
             </div>
           </div>
@@ -803,7 +838,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                   prev ? { ...prev, fields: [...prev.fields, createEmptyField(prev.fields.length)] } : prev
                 )
               }
-              className="inline-flex items-center gap-1.5 min-h-[40px] rounded-xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 px-4 py-2 text-xs font-medium hover:opacity-90 cursor-pointer shrink-0"
+              className="inline-flex items-center gap-1.5 min-h-[40px] rounded-xl bg-accent px-4 py-2 text-xs font-semibold text-[#1A1208] transition-colors hover:bg-accent2 cursor-pointer shrink-0"
             >
               <Plus className="w-4 h-4" />
               <span>Add Step</span>
@@ -814,7 +849,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
             {editingPreset.fields.map((field, idx) => (
               <div
                 key={field.id}
-                className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#12141A] p-5 space-y-4"
+                className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#16161B] p-5 space-y-4"
               >
                 <div className="flex items-center justify-between gap-3 pb-3 border-b border-zinc-200/70 dark:border-zinc-800/70">
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -868,7 +903,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                       type="text"
                       value={field.label}
                       onChange={(e) => updateField(idx, { label: e.target.value })}
-                      className="w-full min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-3 py-1.5 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
+                      className="w-full min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-3 py-1.5 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
                     />
                   </div>
                   <div>
@@ -879,7 +914,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                       type="text"
                       value={field.stage}
                       onChange={(e) => updateField(idx, { stage: e.target.value })}
-                      className="w-full min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-3 py-1.5 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
+                      className="w-full min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-3 py-1.5 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
                     />
                   </div>
                   <div>
@@ -888,10 +923,22 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                     </label>
                     <select
                       value={field.fieldType}
-                      onChange={(e) => updateField(idx, { fieldType: e.target.value as FieldType })}
-                      className="w-full min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-2.5 py-1.5 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
+                      onChange={(e) => {
+                        const fieldType = e.target.value as FieldType;
+                        updateField(idx, {
+                          fieldType,
+                          ...(fieldType === 'npcs' || fieldType === 'locations'
+                            ? { cardMapping: fieldType }
+                            : {}),
+                        });
+                      }}
+                      className="w-full min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-2.5 py-1.5 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
                     >
-                      {FIELD_TYPE_OPTIONS.map((opt) => (
+                      {FIELD_TYPE_OPTIONS.filter(
+                        (opt) =>
+                          editingPreset.cardKind === 'world' ||
+                          (opt.value !== 'npcs' && opt.value !== 'locations')
+                      ).map((opt) => (
                         <option key={opt.value} value={opt.value}>
                           {opt.label}
                         </option>
@@ -905,7 +952,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                     <select
                       value={field.cardMapping}
                       onChange={(e) => updateField(idx, { cardMapping: e.target.value as CardSlot })}
-                      className="w-full min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-2.5 py-1.5 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
+                      className="w-full min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-2.5 py-1.5 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
                     >
                       {CARD_SLOT_OPTIONS.map((opt) => (
                         <option key={opt.value} value={opt.value}>
@@ -925,7 +972,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                       rows={2}
                       value={field.promptHint}
                       onChange={(e) => updateField(idx, { promptHint: e.target.value })}
-                      className="w-full rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-3 py-2 text-xs leading-relaxed text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500 resize-y"
+                      className="w-full rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-3 py-2 text-xs leading-relaxed text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500 resize-y"
                     />
                   </div>
                   <div>
@@ -936,7 +983,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                       rows={2}
                       value={field.aiSystemDirective}
                       onChange={(e) => updateField(idx, { aiSystemDirective: e.target.value })}
-                      className="w-full rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-3 py-2 text-xs leading-relaxed text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500 resize-y"
+                      className="w-full rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-3 py-2 text-xs leading-relaxed text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500 resize-y"
                     />
                   </div>
                 </div>
@@ -950,7 +997,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                     value={field.initialTemplate || ''}
                     onChange={(e) => updateField(idx, { initialTemplate: e.target.value })}
                     placeholder={'Optional pre-filled structure, e.g.:\nName: {{char}}\nAge: \nHeight: \nPersonality: '}
-                    className="w-full rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-3 py-2 font-mono text-xs leading-relaxed text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-blue-500 resize-y"
+                    className="w-full rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-3 py-2 font-mono text-xs leading-relaxed text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-blue-500 resize-y"
                   />
                 </div>
 
@@ -963,7 +1010,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                       type="text"
                       value={field.placeholder}
                       onChange={(e) => updateField(idx, { placeholder: e.target.value })}
-                      className="w-full min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-3 py-1.5 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
+                      className="w-full min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-3 py-1.5 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
                     />
                   </div>
                   <div>
@@ -978,7 +1025,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                       onChange={(e) =>
                         updateField(idx, { tokenTarget: Math.max(20, Number(e.target.value) || 100) })
                       }
-                      className="w-full min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-3 py-1.5 font-mono text-xs tabular-nums text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
+                      className="w-full min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-3 py-1.5 font-mono text-xs tabular-nums text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
                     />
                   </div>
                 </div>
@@ -1031,267 +1078,254 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
 
   // Preset Gallery & Plug-In Hub
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-24 md:pb-14 space-y-8">
-      <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4 pb-6 border-b border-zinc-200 dark:border-zinc-800">
-        <div className="max-w-2xl">
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">
-            Pluggable Character Blueprints · {presets.length} installed layouts
-          </p>
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50 mt-1 text-balance">
-            Creator Preset Layouts
-          </h1>
-          <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400 leading-relaxed">
-            Plug in your own creator presets via JSON or build custom step-by-step blueprints. Each preset controls the exact field order, writer guidance, token targets, and per-step AI directives.
-          </p>
+    <div className="flex min-h-0 flex-1 flex-col">
+      {/* 57px centre header (desktop): title + the preset actions + Settings.
+          Below ~1100px the three creation actions collapse into an "Add preset" menu
+          (Publish stays separate — it is a distinct action, not an addition). */}
+      <header className="hidden h-[57px] shrink-0 items-center justify-between gap-3 border-b border-[#212129] bg-[#0F0F13] px-5 md:flex">
+        <span className="font-display text-base font-semibold text-[#ECEAE4]">Presets</span>
+        <div className="flex items-center gap-2">
+          <div className="hidden items-center gap-2 min-[1100px]:flex">
+            <button type="button" onClick={() => openExtractModal(false)} className={headerBtn}>
+              <Sparkles className="h-3.5 w-3.5 text-[#D99B3E]" /> Extract from character
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPluginError(null);
+                setShowPluginModal(true);
+              }}
+              className={headerBtn}
+            >
+              <FileJson className="h-3.5 w-3.5 text-[#D99B3E]" /> Plug in JSON
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingFromExtraction(false);
+                startNewPreset();
+              }}
+              className={headerBtn}
+            >
+              <Plus className="h-3.5 w-3.5 text-[#D99B3E]" /> Create layout
+            </button>
+          </div>
+          <div className="relative min-[1100px]:hidden">
+            <button type="button" onClick={() => setAddMenuOpen((o) => !o)} className={headerBtn}>
+              <Plus className="h-3.5 w-3.5 text-[#D99B3E]" /> Add preset
+              <ChevronDown className="h-3.5 w-3.5 text-[#9C988D]" />
+            </button>
+            {addMenuOpen && (
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setAddMenuOpen(false)} />
+                <div className="absolute top-full right-0 z-50 mt-1 w-56 rounded-lg border border-line bg-panel2 p-1 shadow-xl">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddMenuOpen(false);
+                      openExtractModal(false);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs text-[#CFCBC0] transition-colors hover:bg-panel hover:text-[#ECEAE4]"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 text-accent" /> Extract from character
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddMenuOpen(false);
+                      setPluginError(null);
+                      setShowPluginModal(true);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs text-[#CFCBC0] transition-colors hover:bg-panel hover:text-[#ECEAE4]"
+                  >
+                    <FileJson className="h-3.5 w-3.5 text-accent" /> Plug in JSON
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddMenuOpen(false);
+                      setEditingFromExtraction(false);
+                      startNewPreset();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs text-[#CFCBC0] transition-colors hover:bg-panel hover:text-[#ECEAE4]"
+                  >
+                    <Plus className="h-3.5 w-3.5 text-accent" /> Create layout
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+          <button type="button" onClick={() => setShowPublishModal(true)} className={headerBtn}>
+            <Globe className="h-3.5 w-3.5 text-[#D99B3E]" /> Publish
+          </button>
+          <HeaderSettingsButton onOpen={onOpenSettings} />
         </div>
+      </header>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => openExtractModal(false)}
-            className="inline-flex items-center gap-2 min-h-[44px] rounded-xl border border-blue-200 dark:border-blue-500/40 bg-blue-50/80 dark:bg-blue-500/15 px-4 py-2 text-sm font-medium text-blue-700 dark:text-blue-300 hover:border-blue-500 transition-colors cursor-pointer"
-          >
-            <Sparkles className="w-4 h-4" />
-            <span>Extract from Character</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setPluginError(null);
-              setShowPluginModal(true);
-            }}
-            className="inline-flex items-center gap-2 min-h-[44px] rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#14171F] px-4 py-2 text-sm font-medium text-zinc-800 dark:text-zinc-200 hover:border-blue-500 hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer"
-          >
-            <FileJson className="w-4 h-4" />
-            <span>Plug In JSON</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setEditingFromExtraction(false);
-              startNewPreset();
-            }}
-            className="inline-flex items-center gap-2 min-h-[44px] rounded-xl bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 transition-colors cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Create Layout</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowPublishModal(true)}
-            className="inline-flex items-center gap-2 min-h-[44px] rounded-xl bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 transition-colors cursor-pointer"
-          >
-            <Globe className="w-4 h-4" />
-            <span>Publish a Preset</span>
-          </button>
-        </div>
+      {/* phone action row (below md the App top bar carries the title) */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-[#212129] bg-[#0F0F13] px-4 py-2 md:hidden">
+        <button type="button" onClick={() => openExtractModal(false)} className={headerBtn}>
+          <Sparkles className="h-3.5 w-3.5 text-[#D99B3E]" /> Extract
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setPluginError(null);
+            setShowPluginModal(true);
+          }}
+          className={headerBtn}
+        >
+          <FileJson className="h-3.5 w-3.5 text-[#D99B3E]" /> Plug in JSON
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setEditingFromExtraction(false);
+            startNewPreset();
+          }}
+          className={headerBtn}
+        >
+          <Plus className="h-3.5 w-3.5 text-[#D99B3E]" /> Create layout
+        </button>
+        <button type="button" onClick={() => setShowPublishModal(true)} className={headerBtn}>
+          <Globe className="h-3.5 w-3.5 text-[#D99B3E]" /> Publish
+        </button>
       </div>
 
-      {/* Discord Creator Account Bar */}
-      <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#12141A] px-4 py-3.5 space-y-3">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          {!discordUser ? (
-            <>
-              <div className="min-w-0">
-                <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
-                  No account needed to use Dramatis
-                </p>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
-                  Discord sign-in is <strong className="font-semibold text-zinc-700 dark:text-zinc-300">only for publishing your own presets</strong> to everyone. Writing, drafts, presets and API keys stay in your browser without signing in.
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={authLoading}
-                onClick={() => void onSignInDiscord()}
-                className="inline-flex items-center justify-center gap-2 min-h-[40px] rounded-xl bg-[#5865F2] hover:bg-[#4752C4] px-4 py-2 text-xs font-semibold text-white transition-colors disabled:opacity-50 shrink-0 cursor-pointer"
-              >
-                {authLoading ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <DiscordMark className="w-4 h-4" />
-                )}
-                <span>{authLoading ? 'Waiting for Discord…' : 'Sign in to publish'}</span>
-              </button>
-            </>
-          ) : (
-            <>
-              <div className="flex items-center gap-3 min-w-0">
-                <img
-                  src={discordUser.avatarUrl}
-                  alt={discordUser.displayName}
-                  className="w-8 h-8 rounded-full object-cover ring-1 ring-zinc-200 dark:ring-zinc-700 shrink-0"
-                />
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
-                    <span className="font-semibold text-zinc-900 dark:text-zinc-100 truncate">
-                      {discordUser.displayName}
-                    </span>
-                    <span className="text-zinc-500 dark:text-zinc-400 truncate">
-                      @{discordUser.username}
-                    </span>
-                    {discordUser.isAdmin && (
-                      <>
-                        <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">
-                          ·
-                        </span>
-                        <span className="inline-flex items-center gap-1 font-medium text-blue-600 dark:text-blue-400">
-                          <ShieldCheck className="w-3.5 h-3.5" />
-                          Admin
-                        </span>
-                      </>
-                    )}
-                    {!discordUser.isAdmin && discordUser.isVerifiedCreator && (
-                      <>
-                        <span aria-hidden="true" className="text-zinc-300 dark:text-zinc-700">
-                          ·
-                        </span>
-                        <span className="inline-flex items-center gap-1 font-medium text-emerald-600 dark:text-emerald-400">
-                          <ShieldCheck className="w-3.5 h-3.5" />
-                          Verified Creator
-                        </span>
-                      </>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
-                    Signed in with Discord only to publish and manage your public presets
-                  </p>
-                </div>
-              </div>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto max-w-7xl space-y-8 px-4 py-6 sm:px-6 lg:px-8">
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <div className="flex items-center gap-1 p-1 rounded-xl bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-200 dark:border-zinc-800">
-                  <button
-                    type="button"
-                    onClick={() => setPresetTab('browse')}
-                    className={`min-h-[34px] px-3 py-1 text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-                      activeTab === 'browse'
-                        ? 'bg-white dark:bg-[#222735] text-zinc-900 dark:text-zinc-50 shadow-xs'
-                        : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
-                    }`}
-                  >
-                    Browse ({presets.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPresetTab('mine')}
-                    className={`min-h-[34px] px-3 py-1 text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-                      activeTab === 'mine'
-                        ? 'bg-white dark:bg-[#222735] text-zinc-900 dark:text-zinc-50 shadow-xs'
-                        : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
-                    }`}
-                  >
-                    My Submissions ({mySubmissions.length})
-                  </button>
+      {/* Discord creator account: compact single-line notice when signed out */}
+      {!discordUser ? (
+        <div className="flex flex-col gap-3 rounded-xl border border-[#23232B] bg-[#101014] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-xs leading-relaxed text-[#9C988D]">
+            No account needed to use Dramatis — Discord sign-in is only for publishing your own
+            presets.
+          </p>
+          <button
+            type="button"
+            disabled={authLoading}
+            onClick={() => void onSignInDiscord()}
+            className="inline-flex min-h-[36px] shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#5865F2] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#4752C4] disabled:opacity-50"
+          >
+            {authLoading ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <DiscordMark className="h-4 w-4" />
+            )}
+            <span>{authLoading ? 'Waiting for Discord…' : 'Sign in to publish'}</span>
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-3 rounded-xl border border-[#23232B] bg-[#101014] px-4 py-3">
+          <div className="flex flex-col justify-between gap-3 md:flex-row md:items-center">
+            <div className="flex min-w-0 items-center gap-3">
+              <img
+                src={discordUser.avatarUrl}
+                alt={discordUser.displayName}
+                className="h-8 w-8 shrink-0 rounded-full object-cover ring-1 ring-line"
+              />
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                  <span className="truncate font-semibold text-[#ECEAE4]">{discordUser.displayName}</span>
+                  <span className="truncate text-[#9C988D]">@{discordUser.username}</span>
                   {discordUser.isAdmin && (
-                    <button
-                      type="button"
-                      onClick={() => setPresetTab('review')}
-                      className={`min-h-[34px] px-3 py-1 text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-                        activeTab === 'review'
-                          ? 'bg-white dark:bg-[#222735] text-zinc-900 dark:text-zinc-50 shadow-xs'
-                          : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
-                      }`}
-                    >
-                      Review Queue ({pendingReviews.length})
-                    </button>
+                    <>
+                      <span aria-hidden="true" className="text-zinc-700">
+                        ·
+                      </span>
+                      <span className="inline-flex items-center gap-1 font-medium text-accent2">
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        Admin
+                      </span>
+                    </>
+                  )}
+                  {!discordUser.isAdmin && discordUser.isVerifiedCreator && (
+                    <>
+                      <span aria-hidden="true" className="text-zinc-700">
+                        ·
+                      </span>
+                      <span className="inline-flex items-center gap-1 font-medium text-emerald-400">
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        Verified Creator
+                      </span>
+                    </>
                   )}
                 </div>
-
-                <button
-                  type="button"
-                  onClick={onRefreshCommunity}
-                  title="Refresh community presets"
-                  aria-label="Refresh community presets"
-                  className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => void onSignOutDiscord()}
-                  className="inline-flex items-center gap-1.5 min-h-[36px] rounded-lg border border-zinc-200 dark:border-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>Sign Out</span>
-                </button>
+                <p className="text-[11px] text-[#706D64]">
+                  Signed in with Discord only to publish and manage your public presets
+                </p>
               </div>
-            </>
+            </div>
+
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <Segmented
+                size="sm"
+                value={activeTab}
+                onChange={(t) => setPresetTab(t)}
+                options={tabOptions}
+              />
+
+              <button
+                type="button"
+                onClick={onRefreshCommunity}
+                title="Refresh community presets"
+                aria-label="Refresh community presets"
+                className="flex min-h-[36px] min-w-[36px] cursor-pointer items-center justify-center rounded-lg border border-[#2A2A34] text-[#9C988D] transition-colors hover:text-[#ECEAE4]"
+              >
+                <RefreshCw className="h-3.5 w-3.5 text-accent" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void onSignOutDiscord()}
+                className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-lg border border-[#2A2A34] px-3 py-1.5 text-xs font-medium text-[#9C988D] transition-colors hover:text-[#ECEAE4]"
+              >
+                <LogOut className="h-3.5 w-3.5 text-accent" />
+                <span>Sign Out</span>
+              </button>
+            </div>
+          </div>
+
+          {(authError || communityActionError) && (
+            <p role="alert" className="pt-1 text-xs text-red-400">
+              {authError || communityActionError}
+            </p>
           )}
         </div>
-
-        {(authError || communityActionError) && (
-          <p role="alert" className="text-xs text-red-600 dark:text-red-400 pt-1">
-            {authError || communityActionError}
-          </p>
-        )}
-      </div>
+      )}
 
       {/* VIEW 1: BROWSE PRESETS */}
       {activeTab === 'browse' && (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
           {/* Format Filter Tabs */}
-          <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-zinc-100 dark:bg-[#14171F] border border-zinc-200 dark:border-zinc-800 w-fit">
-            {(
-              [
-                ['all', 'All Layouts'],
-                ['bracketed', 'Bracketed'],
-                ['markdown', 'Markdown'],
-                ['plist', 'PList'],
-                ['wpp', 'W++'],
-                ['plain', 'Plain'],
-              ] as ['all' | OutputFormat, string][]
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setFormatFilter(id)}
-                className={`min-h-[36px] px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-                  formatFilter === id
-                    ? 'bg-white dark:bg-[#222735] text-zinc-900 dark:text-zinc-50 shadow-xs'
-                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            size="sm"
+            value={formatFilter}
+            onChange={setFormatFilter}
+            options={[
+              { value: 'all', label: 'All layouts' },
+              { value: 'bracketed', label: 'Bracketed' },
+              { value: 'markdown', label: 'Markdown' },
+              { value: 'plist', label: 'PList' },
+              { value: 'wpp', label: 'W++' },
+              { value: 'plain', label: 'Plain' },
+            ]}
+            className="flex-wrap"
+          />
           {/* Source switch: Local only / All / Online only */}
-          <div
-            role="radiogroup"
-            aria-label="Which presets to show"
-            className="relative grid grid-cols-3 p-1 rounded-xl bg-zinc-100 dark:bg-[#14171F] border border-zinc-200 dark:border-zinc-800 w-full sm:w-auto"
-          >
-            <span
-              aria-hidden="true"
-              className="absolute top-1 bottom-1 left-1 w-[calc((100%-0.5rem)/3)] rounded-lg bg-white dark:bg-[#222735] shadow-xs transition-transform duration-200 ease-out"
-              style={{ transform: `translateX(${SOURCE_OPTIONS.findIndex((o) => o.id === sourceFilter) * 100}%)` }}
-            />
-            {SOURCE_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                role="radio"
-                aria-checked={sourceFilter === opt.id}
-                title={opt.hint}
-                onClick={() => setSourceFilter(opt.id)}
-                className={`relative z-10 min-h-[36px] px-3.5 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap transition-colors cursor-pointer ${
-                  sourceFilter === opt.id
-                    ? 'text-zinc-900 dark:text-zinc-50'
-                    : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            size="sm"
+            value={sourceFilter}
+            onChange={setSourceFilter}
+            options={SOURCE_OPTIONS.map((o) => ({ value: o.id, label: o.label }))}
+          />
           </div>
 
           {/* Preset Cards Grid */}
           {filteredPresets.length === 0 ? (
-            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#12141A] p-10 text-center">
+            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#16161B] p-10 text-center">
               <p className="text-sm text-zinc-600 dark:text-zinc-400">
                 {sourceFilter === 'local' && !presets.some((p) => !p.isBuiltIn && !p.isCommunity)
                   ? 'No local presets yet. Presets you create, extract or plug in show up here until you publish them.'
@@ -1318,7 +1352,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                 return (
                   <article
                     key={preset.id}
-                    className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#12141A] p-6 flex flex-col justify-between gap-6"
+                    className="flex flex-col justify-between gap-5 rounded-xl border border-[#23232B] bg-[#101014] p-5 transition-colors hover:border-[#2E2E37]"
                   >
                     <div className="space-y-4">
                       <div className="flex items-start gap-4">
@@ -1328,36 +1362,20 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                           size="sm"
                         />
                         <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                            <span className="font-medium text-zinc-800 dark:text-zinc-200">
-                              {preset.author}
-                            </span>
-                            <span aria-hidden="true">·</span>
-                            <span className="text-blue-600 dark:text-blue-400 font-medium">
-                              {preset.theme || 'General RP'}
-                            </span>
-                            <span aria-hidden="true">·</span>
-                            <span className="tabular-nums">{preset.fields.length} steps</span>
-                            <span aria-hidden="true">·</span>
-                            <span className="font-mono tabular-nums">~{totalTarget}t</span>
-                            <span aria-hidden="true">·</span>
-                            <span>{preset.formatStyle.toUpperCase()}</span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-xs font-medium text-[#CFCBC0]">{preset.author}</span>
+                            <Chip>{preset.theme || 'General RP'}</Chip>
+                            <Chip>{preset.fields.length} steps</Chip>
+                            <Chip>~{totalTarget}t</Chip>
+                            <Chip>{preset.formatStyle.toUpperCase()}</Chip>
                             {preset.isCommunity ? (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="text-emerald-600 dark:text-emerald-400 font-medium">
-                                  Community
-                                </span>
-                              </>
+                              <Chip active>Community</Chip>
                             ) : !preset.isBuiltIn ? (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span>Local Custom</span>
-                              </>
+                              <Chip>Local custom</Chip>
                             ) : null}
                           </div>
                           <div className="flex flex-wrap items-start justify-between gap-2 mt-1">
-                            <h2 className="font-display text-xl font-semibold text-zinc-900 dark:text-zinc-50">
+                            <h2 className="font-display text-xl font-semibold text-zinc-900 dark:text-[#ECEAE4]">
                               {preset.name}
                             </h2>
                             <CreatorPageLink
@@ -1386,126 +1404,129 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                       </ol>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-zinc-200/70 dark:border-zinc-800/70">
-                      <button
-                        type="button"
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        icon={<Play size={13} className="fill-current" />}
                         onClick={() => onStartCharacterWithPreset(preset.id)}
-                        className="inline-flex items-center gap-1.5 min-h-[40px] rounded-xl bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 px-4 py-2 text-xs font-medium hover:opacity-90 transition-opacity cursor-pointer"
                       >
-                        <Play className="w-3.5 h-3.5 fill-current" />
-                        <span>Use Preset</span>
-                      </button>
+                        Use preset
+                      </Button>
 
                       <div className="flex flex-wrap items-center gap-1.5">
                         {isLocalCustom && preset.submittedAs && (
                           <span
                             title="Waiting for review. This local copy is replaced by the online one once it's approved."
-                            className="inline-flex items-center gap-1.5 min-h-[38px] rounded-lg border border-amber-300/70 dark:border-amber-500/30 bg-amber-50/70 dark:bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-700 dark:text-amber-300"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-accent/30 bg-accent/10 px-3 py-1.5 text-xs font-medium text-accent2"
                           >
-                            <Clock className="w-3.5 h-3.5" />
+                            <Clock className="h-3.5 w-3.5" />
                             <span>In review</span>
                           </span>
                         )}
 
                         {isLocalCustom && !preset.submittedAs && (
-                          <button
-                            type="button"
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            icon={<Globe size={13} />}
                             onClick={() => setSubmitModalPreset(preset)}
-                            className="inline-flex items-center gap-1.5 min-h-[38px] rounded-lg border border-blue-200 dark:border-blue-500/40 bg-blue-50/70 dark:bg-blue-500/15 px-3 py-1.5 text-xs font-medium text-blue-700 dark:text-blue-300 hover:border-blue-500 cursor-pointer"
                           >
-                            <Globe className="w-3.5 h-3.5" />
-                            <span>Publish</span>
-                          </button>
+                            Publish
+                          </Button>
                         )}
 
                         {canEdit ? (
-                          <button
-                            type="button"
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            icon={<Pencil size={13} />}
                             onClick={() => {
                               setEditingFromExtraction(false);
                               setEditingWantsPublicSubmit(false);
                               setSaveCommunityError(null);
                               setEditingPreset(preset);
                             }}
-                            className="inline-flex items-center gap-1.5 min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:border-blue-500 cursor-pointer"
                           >
-                            <Pencil className="w-3.5 h-3.5" />
-                            <span>Edit</span>
-                          </button>
+                            Edit
+                          </Button>
                         ) : (
-                          <button
-                            type="button"
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            icon={<Copy size={13} />}
                             onClick={() => duplicatePreset(preset)}
-                            className="inline-flex items-center gap-1.5 min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:border-blue-500 cursor-pointer"
                           >
-                            <Copy className="w-3.5 h-3.5" />
-                            <span>Duplicate &amp; Edit</span>
-                          </button>
+                            Duplicate &amp; edit
+                          </Button>
                         )}
 
-                        <button
-                          type="button"
-                          onClick={() => void copyPresetJson(preset)}
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          icon={<Copy size={13} />}
                           title="Copy preset JSON"
-                          className="inline-flex items-center gap-1 min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 px-2.5 py-1.5 text-xs text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"
+                          onClick={() => void copyPresetJson(preset)}
                         >
-                          <Copy className="w-3.5 h-3.5" />
-                          <span>{copiedId === preset.id ? 'Copied' : 'JSON'}</span>
-                        </button>
+                          {copiedId === preset.id ? 'Copied' : 'JSON'}
+                        </Button>
 
-                        <button
-                          type="button"
-                          onClick={() => downloadPresetJson(preset)}
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          iconOnly
+                          icon={<Download size={13} />}
                           title="Download preset JSON"
                           aria-label={`Download ${preset.name} JSON`}
-                          className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg border border-zinc-200 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                        </button>
+                          onClick={() => downloadPresetJson(preset)}
+                        />
 
                         {isLocalCustom && (
-                          <button
-                            type="button"
-                            onClick={() => onDeletePreset(preset.id)}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            iconOnly
+                            muteIcon
+                            icon={<Trash2 size={13} />}
                             title="Delete custom preset"
                             aria-label={`Delete ${preset.name}`}
-                            className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg border border-zinc-200 dark:border-zinc-800 text-zinc-500 hover:text-red-600 dark:hover:text-red-400 hover:border-red-300 dark:hover:border-red-900 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                            className="text-crimson"
+                            onClick={() => onDeletePreset(preset.id)}
+                          />
                         )}
 
-                        {canEditCommunity && (
-                          confirmDeleteId === preset.id ? (
+                        {canEditCommunity &&
+                          (confirmDeleteId === preset.id ? (
                             <div className="inline-flex items-center gap-1">
                               <button
                                 type="button"
                                 disabled={deletingCommunityId === preset.id}
                                 onClick={() => void handleConfirmDeleteCommunity(preset.id)}
-                                className="min-h-[38px] rounded-lg bg-red-600 hover:bg-red-700 px-2.5 py-1.5 text-xs font-medium text-white disabled:opacity-50 cursor-pointer"
+                                className="min-h-[38px] cursor-pointer rounded-lg bg-red-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
                               >
                                 {deletingCommunityId === preset.id ? 'Deleting…' : 'Confirm'}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteId(null)}
-                                className="min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 px-2 py-1.5 text-xs text-zinc-600 dark:text-zinc-400 cursor-pointer"
+                                className="min-h-[38px] cursor-pointer rounded-lg border border-[#2A2A34] px-2 py-1.5 text-xs text-[#9C988D]"
                               >
                                 Cancel
                               </button>
                             </div>
                           ) : (
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(preset.id)}
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              iconOnly
+                              muteIcon
+                              icon={<Trash2 size={13} />}
                               title="Delete published community preset"
                               aria-label={`Delete ${preset.name}`}
-                              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg border border-zinc-200 dark:border-zinc-800 text-zinc-500 hover:text-red-600 dark:hover:text-red-400 hover:border-red-300 dark:hover:border-red-900 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )
-                        )}
+                              className="text-crimson"
+                              onClick={() => setConfirmDeleteId(preset.id)}
+                            />
+                          ))}
                       </div>
                     </div>
                   </article>
@@ -1520,7 +1541,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
       {activeTab === 'mine' && discordUser && (
         <div className="space-y-4">
           {mySubmissions.length === 0 ? (
-            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#12141A] p-10 text-center space-y-2">
+            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#16161B] p-10 text-center space-y-2">
               <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
                 You haven&apos;t submitted any public templates yet.
               </p>
@@ -1537,7 +1558,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                 return (
                   <article
                     key={preset.id}
-                    className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#12141A] p-6 flex flex-col justify-between gap-5"
+                    className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#16161B] p-6 flex flex-col justify-between gap-5"
                   >
                     <div className="space-y-3.5">
                       <div className="flex items-start justify-between gap-3">
@@ -1578,7 +1599,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                                 {preset.formatStyle.toUpperCase()}
                               </span>
                             </div>
-                            <h2 className="font-display text-lg font-semibold text-zinc-900 dark:text-zinc-50 mt-1 truncate">
+                            <h2 className="font-display text-lg font-semibold text-zinc-900 dark:text-[#ECEAE4] mt-1 truncate">
                               {preset.name}
                             </h2>
                           </div>
@@ -1596,7 +1617,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                       </p>
 
                       {status === 'pending' && preset.verificationCode && (
-                        <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0D0F14] px-3 py-2 text-xs">
+                        <div className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#101014] px-3 py-2 text-xs">
                           <div className="min-w-0">
                             <span className="text-zinc-500 dark:text-zinc-400">Verification code: </span>
                             <code className="font-mono font-semibold text-blue-600 dark:text-blue-400">
@@ -1619,7 +1640,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                       )}
 
                       {preset.reviewNote && (
-                        <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0D0F14] px-3 py-2 text-xs text-zinc-700 dark:text-zinc-300">
+                        <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#101014] px-3 py-2 text-xs text-zinc-700 dark:text-zinc-300">
                           <span className="font-semibold text-zinc-900 dark:text-zinc-100">
                             Admin note:{' '}
                           </span>
@@ -1684,7 +1705,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
       {activeTab === 'review' && discordUser?.isAdmin && (
         <div className="space-y-4">
           {pendingReviews.length === 0 ? (
-            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#12141A] p-10 text-center space-y-2">
+            <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#16161B] p-10 text-center space-y-2">
               <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
                 Review queue is clear.
               </p>
@@ -1699,7 +1720,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                 return (
                   <article
                     key={preset.id}
-                    className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#12141A] p-6 space-y-5"
+                    className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#16161B] p-6 space-y-5"
                   >
                     <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                       <div className="flex items-start gap-4 min-w-0">
@@ -1723,7 +1744,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                             <span aria-hidden="true">·</span>
                             <span>{preset.formatStyle.toUpperCase()}</span>
                           </div>
-                          <h2 className="font-display text-xl font-semibold text-zinc-900 dark:text-zinc-50 mt-1">
+                          <h2 className="font-display text-xl font-semibold text-zinc-900 dark:text-[#ECEAE4] mt-1">
                             {preset.name}
                           </h2>
                           <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
@@ -1801,7 +1822,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                             setReviewNotes((prev) => ({ ...prev, [preset.id]: e.target.value }))
                           }
                           placeholder="Optional note to creator (e.g., why rejected or confirmation note)"
-                          className="w-full min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-3 py-1.5 text-xs text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-blue-500"
+                          className="w-full min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-3 py-1.5 text-xs text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-blue-500"
                         />
                         <label className="inline-flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer select-none whitespace-nowrap">
                           <input
@@ -1860,7 +1881,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
           aria-modal="true"
           aria-label="Plug In Creator Preset JSON"
         >
-          <div className="w-full max-w-2xl rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#12141A] p-6 shadow-2xl space-y-4">
+          <div className="w-full max-w-2xl space-y-4 rounded-2xl border border-line bg-panel p-6 shadow-2xl">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2 className="font-display text-xl font-semibold text-zinc-900 dark:text-zinc-100">
@@ -1917,7 +1938,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                 setPluginError(null);
               }}
               placeholder='{"name": "My Creator Layout", "formatStyle": "markdown", "fields": [...]}'
-              className="w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0B0D12] p-3.5 font-mono text-xs leading-relaxed text-zinc-800 dark:text-zinc-200 focus:outline-none focus:border-blue-500 resize-y"
+              className="w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0B0B0D] p-3.5 font-mono text-xs leading-relaxed text-zinc-800 dark:text-zinc-200 focus:outline-none focus:border-blue-500 resize-y"
             />
 
             {pluginError && (
@@ -1938,7 +1959,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                 type="button"
                 disabled={!pluginJsonText.trim()}
                 onClick={handleImportJsonSubmit}
-                className="min-h-[42px] rounded-xl bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-40 cursor-pointer"
+                className="min-h-[42px] rounded-xl bg-blue-600 px-5 py-2 text-sm font-medium text-[#1A1208] hover:bg-blue-700 disabled:opacity-40 cursor-pointer"
               >
                 Install Preset
               </button>
@@ -1955,7 +1976,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
           aria-modal="true"
           aria-label="Extract Template from Character"
         >
-          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#12141A] p-6 shadow-2xl space-y-5">
+          <div className="max-h-[90vh] w-full max-w-2xl space-y-5 overflow-y-auto rounded-2xl border border-line bg-panel p-6 shadow-2xl">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2 className="font-display text-xl font-semibold text-zinc-900 dark:text-zinc-100">
@@ -1993,14 +2014,14 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                     setShowExtractModal(false);
                     onOpenApiSetup();
                   }}
-                  className="inline-flex items-center justify-center gap-1.5 min-h-[38px] rounded-lg bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 px-3.5 py-1.5 text-xs font-medium hover:opacity-90 shrink-0 cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[38px] rounded-lg bg-accent px-3.5 py-1.5 text-xs font-semibold text-[#1A1208] transition-colors hover:bg-accent2 shrink-0 cursor-pointer"
                 >
                   <SlidersHorizontal className="w-3.5 h-3.5" />
                   <span>Open API Setup</span>
                 </button>
               </div>
             ) : (
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#0D0F14] px-3.5 py-2.5 text-xs">
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#101014] px-3.5 py-2.5 text-xs">
                 <div className="min-w-0 truncate text-zinc-600 dark:text-zinc-400">
                   <span>Active AI model: </span>
                   <span className="font-mono text-zinc-900 dark:text-zinc-100">
@@ -2075,7 +2096,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                     className={`rounded-xl border-2 border-dashed p-5 text-center transition-colors cursor-pointer ${
                       extractDragActive
                         ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-500/10'
-                        : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-[#0D0F14] hover:border-blue-500/60'
+                        : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-[#101014] hover:border-blue-500/60'
                     }`}
                   >
                     <Upload className="w-5 h-5 mx-auto text-zinc-400 dark:text-zinc-500 mb-2" />
@@ -2098,13 +2119,13 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                     setExtractError(null);
                   }}
                   placeholder="Paste a Character Card JSON or raw creator character sheet / template text here..."
-                  className="w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0B0D12] p-3.5 font-mono text-xs leading-relaxed text-zinc-800 dark:text-zinc-200 focus:outline-none focus:border-blue-500 resize-y"
+                  className="w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-[#0B0B0D] p-3.5 font-mono text-xs leading-relaxed text-zinc-800 dark:text-zinc-200 focus:outline-none focus:border-blue-500 resize-y"
                 />
               )}
 
               {/* Detected Character Card Summary */}
               {extractSource && (
-                <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#0D0F14] p-3.5 space-y-2">
+                <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#101014] p-3.5 space-y-2">
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-2 min-w-0">
                       <FileText className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
@@ -2167,7 +2188,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                 value={extractInstructions}
                 onChange={(e) => setExtractInstructions(e.target.value)}
                 placeholder="e.g., Keep the exact bracketed blocks and add a <Thoughts:> block in Example Scenes. Strip all sci-fi specifics so it works for any genre. Keep the system prompt as fill-in-the-blanks."
-                className="w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#0D0F14] px-3.5 py-2.5 text-xs leading-relaxed text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-blue-500 resize-y"
+                className="w-full rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#101014] px-3.5 py-2.5 text-xs leading-relaxed text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none focus:border-blue-500 resize-y"
               />
 
               <div className="flex flex-col gap-2.5 pt-0.5">
@@ -2196,7 +2217,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
             </div>
 
             {/* Step 3: Optional Creator Attribution */}
-            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-[#0D0F14] p-4 space-y-3.5">
+            <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-[#101014] p-4 space-y-3.5">
               <p className="text-xs font-semibold text-zinc-800 dark:text-zinc-200">
                 3. Creator Attribution (Optional)
               </p>
@@ -2217,7 +2238,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                     value={extractCreatorName}
                     onChange={(e) => setExtractCreatorName(e.target.value)}
                     placeholder={extractSource?.creatorName || 'Auto-detect from card'}
-                    className="w-full min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#12141A] px-3 py-1.5 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
+                    className="w-full min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#16161B] px-3 py-1.5 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
                   />
                 </div>
                 <div>
@@ -2229,7 +2250,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                     value={extractTheme}
                     onChange={(e) => setExtractTheme(e.target.value)}
                     placeholder="Auto-detect (e.g. Slice of Life, Dark Fantasy)"
-                    className="w-full min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#12141A] px-3 py-1.5 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
+                    className="w-full min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#16161B] px-3 py-1.5 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
                   />
                 </div>
                 <div>
@@ -2241,7 +2262,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                     value={extractPlatform}
                     onChange={(e) => setExtractPlatform(e.target.value)}
                     placeholder="Wyvern"
-                    className="w-full min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#12141A] px-3 py-1.5 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
+                    className="w-full min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#16161B] px-3 py-1.5 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
                   />
                 </div>
                 <div>
@@ -2253,7 +2274,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                     value={extractAuthorUrl}
                     onChange={(e) => setExtractAuthorUrl(e.target.value)}
                     placeholder="https://app.wyvern.chat/profiles/..."
-                    className="w-full min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#12141A] px-3 py-1.5 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
+                    className="w-full min-h-[38px] rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#16161B] px-3 py-1.5 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500"
                   />
                 </div>
               </div>
@@ -2292,7 +2313,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
                   (!extractSource && !extractRawText.trim())
                 }
                 onClick={() => void handleRunAiExtraction()}
-                className="inline-flex items-center gap-2 min-h-[42px] rounded-xl bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-40 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-2 min-h-[42px] rounded-xl bg-blue-600 px-5 py-2 text-sm font-medium text-[#1A1208] hover:bg-blue-700 disabled:opacity-40 transition-colors cursor-pointer"
               >
                 {extractLoading ? (
                   <>
@@ -2319,7 +2340,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
           aria-modal="true"
           aria-label="Publish a Preset"
         >
-          <div className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#12141A] p-6 shadow-2xl space-y-5">
+          <div className="max-h-[90vh] w-full max-w-xl space-y-5 overflow-y-auto rounded-2xl border border-line bg-panel p-6 shadow-2xl">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2 className="font-display text-xl font-semibold text-zinc-900 dark:text-zinc-100">
@@ -2347,7 +2368,7 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
               ].map(([n, label]) => (
                 <li
                   key={n}
-                  className="flex items-center gap-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#0D0F14] px-2.5 py-2"
+                  className="flex items-center gap-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-[#101014] px-2.5 py-2"
                 >
                   <span className="flex items-center justify-center w-5 h-5 rounded-full bg-emerald-600 text-white font-semibold shrink-0">
                     {n}
@@ -2469,6 +2490,8 @@ export const PresetStudio: React.FC<PresetStudioProps> = ({
           }}
         />
       )}
+        </div>
+      </div>
     </div>
   );
 };
